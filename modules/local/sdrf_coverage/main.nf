@@ -66,7 +66,7 @@ process SDRF_COVERAGE {
         sdrf-tools audit-existing ${sdrf} --runs evidence/files.json --json > audit.json || [ \$? -eq 1 ]
         jq '.coverage // {fraction: null, error: ([.findings[] | select(.code | IN("empty", "no_data_file_column")) | .summary] | join("; "))}' \\
             audit.json > ${pxd}.coverage.json
-        sdrf_checks.py ${sdrf} ${pxd}.checks.md --record evidence/pride.json > checks.log 2>&1 || true
+        sdrf_checks.py ${sdrf} ${pxd}.checks.md --record evidence/pride.json --files evidence/files.json > checks.log 2>&1 || true
     else
         cat fetch.log >&2
         [ ${task.attempt} -gt 3 ] || exit 2

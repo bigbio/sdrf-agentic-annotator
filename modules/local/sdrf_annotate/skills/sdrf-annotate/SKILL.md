@@ -224,7 +224,7 @@ the evidence:
 |---|---|---|
 | `source name` | yes | the sample identifier you choose; never generated for you |
 | `files` | yes | the **fractions of one injection**, comma-separated, in fraction order (one file if unfractionated) |
-| `label` | yes | `label free sample`, or one channel (`TMT126`, `TMT127N`, `iTRAQ114`, `SILAC heavy`) — never a plex name like `TMT10` |
+| `label` | yes | `label free sample`, or one channel (`TMT126`, `TMT127N`, `iTRAQ114`, `SILAC heavy`) — never a plex name like `TMT10`. `label free sample` is a default, not a finding: when the prefill's `label` lists TMT, iTRAQ or SILAC (basis `record`, `text` or `params`), the study is labelled; read the methods for the plex and the channel map, and give one row per channel. Choose `label free sample` only when no source names a reagent, or when the methods show the labelling was not applied to these runs |
 | `assay name` | no | only to override the default (the file stem, shared by every channel of a multiplexed run) |
 | `technical replicate` | no | integer; default 1 |
 | `characteristics[...]` | as evidenced | bare values; `not available` only where the contract allows it |

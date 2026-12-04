@@ -79,3 +79,26 @@ def test_missing_fields_are_left_out_not_invented(tmp_path):
     out = sdrf_prefill.prefill(evidence(tmp_path, {"accession": "PXD000002"}, {"files": []}))
     assert out["organism"] == [] and out["instrument"] == [] and out["disease"] == []
     assert out["files"]["run_count"] == 0
+
+
+def test_isobaric_modification_in_the_record_is_a_label_fact(tmp_path):
+    record = {**RECORD, "identifiedPTMStrings": [{"name": "TMT6plex-126 reporter+balance reagent acylated residue"}]}
+    label = sdrf_prefill.prefill(evidence(tmp_path, record, FILES))["label"]
+    assert [(x["value"], x["basis"], x["source"]) for x in label] == [("TMT", "record", "pride.json:identifiedPTMStrings")]
+
+
+def test_dimethylation_modification_is_not_a_label_fact(tmp_path):
+    record = {**RECORD, "identifiedPTMStrings": [{"name": "dimethylated residue"}]}
+    label = sdrf_prefill.prefill(evidence(tmp_path, record, FILES))["label"]
+    assert [x["basis"] for x in label] == ["absence"]
+
+
+def test_search_parameter_labels_are_a_fact_and_replace_the_absence_default(tmp_path):
+    label = sdrf_prefill.prefill(evidence(tmp_path, RECORD, FILES), params={"silac"})["label"]
+    assert [(x["value"], x["basis"]) for x in label] == [("SILAC", "params")]
+
+
+def test_a_class_already_found_is_not_repeated(tmp_path):
+    record = {**RECORD, "quantificationMethods": [{"name": "TMT", "accession": "PRIDE:0000314"}]}
+    label = sdrf_prefill.prefill(evidence(tmp_path, record, FILES), params={"tmt"})["label"]
+    assert [x["value"] for x in label].count("TMT") == 1

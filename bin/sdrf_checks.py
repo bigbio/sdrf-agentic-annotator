@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the reviewer's deterministic checks once, before the review agent starts.
 
-usage: sdrf_checks.py SDRF OUT.md [--record pride.json]
+usage: sdrf_checks.py SDRF OUT.md [--record pride.json] [--files files.json]
 
 The `sdrf-adversarial-review` skill asks the reviewer to hash the artifact and to run
 `parse_sdrf validate-sdrf` for the active templates, `sdrf-tools check`, `score` and `structure`.
@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 import sdrf_identity
+import sdrf_label
 
 TIMEOUT = 600
 
@@ -65,7 +66,7 @@ def run_command(cmd):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
-def report(sdrf, record=None, run=run_command, limit=6000):
+def report(sdrf, record=None, run=run_command, limit=6000, files=None):
     sdrf = Path(sdrf)
     out = [
         f"# Deterministic checks of {sdrf.name}",
@@ -85,6 +86,7 @@ def report(sdrf, record=None, run=run_command, limit=6000):
             text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
         out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
     out.append(sdrf_identity.section(sdrf))
+    out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None))
     return "\n".join(out)
 
 
@@ -96,8 +98,9 @@ def main(argv):
     record = argv[argv.index("--record") + 1] if "--record" in argv else None
     if record and not Path(record).is_file():
         record = None
+    files = argv[argv.index("--files") + 1] if "--files" in argv else None
     try:
-        text = report(sdrf, record)
+        text = report(sdrf, record, files=files)
     except Exception as e:  # noqa: BLE001
         text = f"# Deterministic checks\n\nThe checks could not run ({type(e).__name__}: {e}). Run them yourself.\n"
     Path(out).write_text(text)

@@ -7,13 +7,15 @@ Reads evidence/pride.json and evidence/files.json (written by `sdrf-tools fetch`
 <PXD>.prefill.json. Every value comes from a structured field of the record or from the digest
 sentences of its protocols (the enzyme dictionary of sdrf-tools), never from a model. Each entry
 names its source. A value the record does not state is left out; a value found only by a pattern
-in the free text has `"basis": "text"` and the agent has to confirm it.
+in the free text has `"basis": "text"` and the agent has to confirm it. A labelling reagent (TMT, iTRAQ, SILAC) also comes from the record's
+modification list and from a deposited MaxQuant mqpar.xml (`"basis": "params"`); `label free sample` is only the default when none of them names one.
 """
 import json
 import re
 import sys
 from pathlib import Path
 
+import sdrf_label
 from tools.record_reconcile import proteases_in_record, prose
 
 # Accessions of the enzymes that sdrf-skills writes in its own examples; the others get a name only.
@@ -88,12 +90,19 @@ def dissociation_facts(path):
     return [fact(sdrf, "instrument method embedded in " + ", ".join(files), "raw", confidence=value["confidence"], ambiguous=value["ambiguous"], evidence=evidence) for sdrf in value["sdrf"]]
 
 
-def prefill(evidence, dissociation=None):
+def prefill(evidence, dissociation=None, params=None):
     evidence = Path(evidence)
     record = json.loads((evidence / "pride.json").read_text())
     protocols = prose(record, "sampleProcessingProtocol", "dataProcessingProtocol", "projectDescription", "title")
     enzymes = [fact(name, "protocol digest sentences", "text", accession=ENZYME_ACCESSION.get(name)) for name in proteases_in_record(record)]
     labels = text_hits(LABELS, protocols) + [fact(q.get("name"), "pride.json:quantificationMethods", accession=q.get("accession")) for q in record.get("quantificationMethods") or []]
+    # Labelling named by a structured field or a deposited search-parameter file, in classes the text hits did not already give.
+    seen = set().union(*[sdrf_label.label_classes(f["value"]) for f in labels]) if labels else set()
+    for cls in sorted(sdrf_label.record_classes(record) - seen):
+        labels.append(fact(sdrf_label.NAMES[cls], "pride.json:identifiedPTMStrings"))
+        seen.add(cls)
+    for cls in sorted(set(params or ()) - seen):
+        labels.append(fact(sdrf_label.NAMES[cls], "search-parameter file (mqpar.xml)", "params"))
     return {
         "accession": record.get("accession"),
         "generated_by": "bin/sdrf_prefill.py",
@@ -113,6 +122,6 @@ def prefill(evidence, dissociation=None):
 
 
 if __name__ == "__main__":
-    out = prefill(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
+    out = prefill(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None, sdrf_label.params_classes(Path(sys.argv[1]) / "files.json"))
     Path(sys.argv[2]).write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {sys.argv[2]}: {len(out['organism'])} organism, {len(out['instrument'])} instrument, {len(out['cleavage_agent'])} enzyme, {out['files']['run_count']} run files")

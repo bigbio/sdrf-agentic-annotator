@@ -84,3 +84,16 @@ def test_report_ends_with_the_sample_identity_section(tmp_path):
     )
     out = sdrf_checks.report(write(tmp_path, text), run=lambda cmd: (0, "ok"))
     assert "## Sample identity" in out and "BLOCKER" in out and "s1" in out
+
+
+def test_report_ends_with_a_labelling_section_and_uses_the_listing(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake(sdrf, record=None, params=None):
+        seen.update(record=record, params=params)
+        return "## Labelling (sdrf_label.py)\n\nBLOCKER: x\n"
+
+    monkeypatch.setattr(sdrf_checks.sdrf_label, "section", fake)
+    monkeypatch.setattr(sdrf_checks.sdrf_label, "params_classes", lambda path: {"tmt"})
+    text = sdrf_checks.report(write(tmp_path), record=None, run=lambda cmd: (0, "ok"), files="evidence/files.json")
+    assert "## Labelling (sdrf_label.py)" in text and seen["params"] == {"tmt"}
