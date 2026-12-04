@@ -224,15 +224,19 @@ the evidence:
 |---|---|---|
 | `source name` | yes | the sample identifier you choose; never generated for you |
 | `files` | yes | the **fractions of one injection**, comma-separated, in fraction order (one file if unfractionated) |
-| `label` | yes | `label free sample`, or one channel (`TMT126`, `TMT127N`, `iTRAQ114`, `SILAC heavy`) — never a plex name like `TMT10` |
+| `label` | yes | `label free sample`, or one channel (`TMT126`, `TMT127N`, `iTRAQ114`, `SILAC heavy`) — never a plex name like `TMT10`. `label free sample` is a default, not a finding: when the prefill's `label` lists TMT, iTRAQ or SILAC (basis `record`, `text` or `params`), the study is labelled; read the methods for the plex and the channel map, and give one row per channel. Choose `label free sample` only when no source names a reagent, or when the methods show the labelling was not applied to these runs |
 | `assay name` | no | only to override the default (the file stem, shared by every channel of a multiplexed run) |
 | `technical replicate` | no | integer; default 1 |
 | `characteristics[...]` | as evidenced | bare values; `not available` only where the contract allows it |
 | `factor value[...]` | as designed | the variable(s) the study compares |
 
-**Replicates are separate rows, not a longer `files` list.** A source measured in three
-runs is three rows that differ in `characteristics[biological replicate]` or
-`technical replicate`; a comma list means fractions of a single injection. `build` refuses
+**Replicates are separate rows, not a longer `files` list.** One source name is one biological
+sample. A sample measured in three runs is three rows with the same source that differ in
+`technical replicate`; a comma list means fractions of a single injection. Independent
+biological replicates are different samples: each gets its own source name (and its own
+`characteristics[biological replicate]` value). Never reuse one source name for two biological
+replicate values: source-based quantification would merge independent replicates, and the
+pipeline's identity check blocks it. `build` refuses
 two rows that share (source, biological replicate, technical replicate, fraction) — that is
 the row coordinate the community review gate checks — rather than renumber them for you.
 
