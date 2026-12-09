@@ -78,7 +78,7 @@ def encoded(cue, idx, head, rows):
         for i in range(n):
             by.setdefault(rows[i][j].strip().lower(), set()).add(i)
         for g in by.values():
-            if g == idx or g == set(range(n)) - idx:
+            if idx <= g < set(range(n)) or g == set(range(n)) - idx:
                 return True
     return False
 

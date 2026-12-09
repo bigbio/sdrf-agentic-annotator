@@ -103,3 +103,11 @@ def test_a_file_without_a_data_file_column_is_not_checked(tmp_path):
     p = tmp_path / "PXD1.sdrf.tsv"
     p.write_text("source name\tcharacteristics[organism]\ns1\tHomo sapiens\n")
     assert sdrf_design.problems(p) == []
+
+
+def test_a_cue_inside_one_group_of_a_column_is_encoded(tmp_path):
+    rows = [(f"s{i}", "Homo sapiens", "x", e, "1", f, "x")
+            for i, (e, f) in enumerate([("none", "a_input1.raw"), ("none", "a_input2.raw"),
+                                        ("resin", "b_elute.raw"), ("resin", "c_elute.raw"),
+                                        ("resin", "d_enriched.raw"), ("resin", "e_enriched.raw")])]
+    assert sdrf_design.problems(sdrf(tmp_path, rows)) == []
