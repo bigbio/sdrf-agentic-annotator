@@ -325,6 +325,19 @@ repositories cited in Data Availability → cross-validation) before declaring t
 3. Copy values from the corresponding characteristics column
 4. If multiple factors → one `factor value[...]` column per factor
 
+**Read the design from the study, not from the first sample.** Before you settle the factors, read the
+methods and figure legends of the paper for every variable the runs differ in: genotype or
+mutation, treatment and its dose and duration, time point, enrichment or pull-down against input,
+control or mock, cross-linking, fraction. Take each run's assignment from the deposited metadata
+(file names, supplementary tables, the quantification documents), and never copy the first
+sample's annotation to all runs. A word in the data-file names that splits the runs (input, eluate,
+untreated, ctrl, a date or batch) is a contrast the table must carry in a characteristic and, if it
+is compared, a factor value. A factor value is the compared variable shared by a group of runs; a
+sample identifier or run name is not a factor. If the paper names a contrast but the deposit does not
+say which run belongs to which group, write `not available` for those runs, use one sentinel per
+column (`not available` for unknown, `not applicable` for does not apply), and say so in the notes.
+The pipeline's design check flags these omissions, so a table without them fails review.
+
 **Do not invent a factor value column for sample composition.** A quantity that describes
 what was added to the sample during preparation — a spiked protein/peptide/mixture and how
 much of it, a carrier amount, a dilution — is sample metadata, not the compared variable. It
