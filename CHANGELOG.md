@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- The runner image takes the sdrf-skills bundle from `ghcr.io/bigbio/sdrf-skills:sha-4732001`: SDRF-Proteomics 2.0.0 templates and `sdrf-pipelines>=2.0.0` (no placeholder technical replicate), `sdrf-tools channel-evidence`, keeping `technical.tsv` columns outside the templates, and the sample-identity and factor-value structure checks.
 - `bin/raw_dissociation.py` reads the fragmentation method from the instrument method embedded in the deposited Thermo RAW files (an HTTP range request for the first 8 MB of one or two files), and `SDRF_PREFILL` adds it to `<PXD>.prefill.json` as `dissociation_method` with basis `raw`, its evidence and a confidence. The annotate agent is told to use it for `comment[dissociation method]` instead of `not available`. Several activation types in one method are reported as `ambiguous`.
 - Samplesheet input with a list of PXD accessions, validated with nf-schema.
 - `nextflow_schema.json` with input, output and agent parameters.
