@@ -1,12 +1,14 @@
 # pi runner image plus the sdrf-skills bundle and its command-line tools (sdrf-tools, parse_sdrf)
-ARG SDRF_SKILLS_IMAGE=ghcr.io/bigbio/sdrf-skills:sha-1ea3d2f
+ARG SDRF_SKILLS_IMAGE=ghcr.io/bigbio/sdrf-skills:sha-4732001
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.0
 
 # The sdrf-skills Python needs glibc 2.38, but the pi image (bookworm) has 2.36. So take the bundle,
 # the ontology cache and the package versions from it, and install them on a portable uv Python.
 FROM ${SDRF_SKILLS_IMAGE} AS sdrf-skills
+# Major.minor only: a patch release newer than the pinned uv knows would fail the install, and the
+# constraints pin every package anyway.
 RUN pip freeze --exclude-editable > /tmp/constraints.txt \
-    && python -c 'import platform; print(platform.python_version())' > /tmp/python-version
+    && python -c 'import sys; print("%d.%d" % sys.version_info[:2])' > /tmp/python-version
 
 FROM ${UV_IMAGE} AS uv
 
