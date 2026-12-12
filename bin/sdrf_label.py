@@ -11,9 +11,13 @@ contradict a label-free SDRF without reading the paper:
   record        the PRIDE record's `quantificationMethods` or `identifiedPTMStrings` name the reagent;
   params        a deposited search-parameter file (MaxQuant mqpar.xml) sets isobaric labels or a
                 SILAC multiplicity.
-Free text of the record is not used: a method is often mentioned only to be contrasted. Dimethyl is
-not treated as a label, since in a modification list it is nearly always the methylation PTM. A generic
+Free text of the record is not used: a method is often mentioned only to be contrasted. Dimethyl is a
+label only where the source names a quantification method (the record's `quantificationMethods`, MaxQuant
+`DimethLys`/`DimethNter` labels): in a modification list it is nearly always the methylation PTM. A generic
 label such as `isotope labeling` is labelled without naming a reagent and is never compared.
+The modification columns are also checked for cells a search engine misreads: a labelling reagent declared on the
+protein N-terminus only (the reagents label every peptide after digestion), a protein terminus in both TA= and PP=,
+and a channel term (AC=PRIDE:...) written as a modification.
 The script never fails.
 """
 import csv
@@ -29,7 +33,9 @@ CLASSES = (
     ("itraq", re.compile(r"itraq", re.I)),
     ("silac", re.compile(r"silac|label:(?:13c|15n|2h)|\b(?:lys|arg)\s?(?:4|6|8|10)\b", re.I)),
 )
-NAMES = {"tmt": "TMT", "itraq": "iTRAQ", "silac": "SILAC"}
+NAMES = {"tmt": "TMT", "itraq": "iTRAQ", "silac": "SILAC", "dimethyl": "dimethyl"}
+DIMETHYL = re.compile(r"dimeth", re.I)
+REAGENT = re.compile(r"tmt|itraq", re.I)
 LIMIT = 10
 
 
@@ -46,11 +52,12 @@ def record_classes(record):
     """Labelling classes in the structured fields of a PRIDE record (a path or a dict)."""
     try:
         rec = json.loads(Path(record).read_text()) if not isinstance(record, dict) else record
-        names = [str(q.get("name", "")) for q in rec.get("quantificationMethods") or []]
-        names += [str(p.get("name", p)) if isinstance(p, dict) else str(p) for p in rec.get("identifiedPTMStrings") or []]
+        methods = [str(q.get("name", "")) for q in rec.get("quantificationMethods") or []]
+        names = methods + [str(p.get("name", p)) if isinstance(p, dict) else str(p) for p in rec.get("identifiedPTMStrings") or []]
     except Exception:  # noqa: BLE001 - an unreadable record states nothing
         return set()
-    return label_classes(" ".join(names))
+    # dimethyl only as a quantification method: as an identified PTM it is the methylation
+    return label_classes(" ".join(names)) | ({"dimethyl"} if DIMETHYL.search(" ".join(methods)) else set())
 
 
 def mqpar_classes(xml_bytes):
@@ -66,7 +73,9 @@ def mqpar_classes(xml_bytes):
             found |= label_classes(" ".join(iso)) or {"tmt"}
         labels = [s.text for s in group.findall("./labels/string") if s.text and s.text.strip()]
         mult = (group.findtext("multiplicity") or "1").strip()
-        if labels or (mult.isdigit() and int(mult) > 1):
+        if any(DIMETHYL.search(x) for x in labels):
+            found.add("dimethyl")
+        elif labels or (mult.isdigit() and int(mult) > 1):
             found.add("silac")
     return found
 
@@ -127,12 +136,44 @@ def problems(sdrf, record=None, params=None):
     return out
 
 
+def position_problems(sdrf):
+    """Modification cells written in a way the search engines misread, one message each:
+    a reagent (TMT and iTRAQ always, dimethyl in a labelled SDRF) on the protein N-terminus only, in TA= or PP=;
+    a protein terminus in both TA= and PP=; a channel term (AC=PRIDE:...) written as a modification.
+    TA=N-term and TA=Protein N-term without PP= are what the OpenMS conversion reads correctly, so they pass."""
+    head, rows = _read(sdrf)
+    li = [i for i, h in enumerate(head) if h == "comment[label]"]
+    labelled = bool(li) and bool(rows) and not all(is_label_free(r[i]) for r in rows for i in li if i < len(r))
+    mi = [i for i, h in enumerate(head) if h == "comment[modification parameters]"]
+    out = []
+    for cell in sorted({r[i] for r in rows for i in mi if i < len(r)}):
+        keys = {k.strip().upper(): v.strip() for k, v in (kv.split("=", 1) for kv in cell.split(";") if "=" in kv)}
+        name, ta, pp = keys.get("NT", ""), keys.get("TA", ""), keys.get("PP", "").lower()
+        if keys.get("AC", "").upper().startswith("PRIDE:"):
+            out.append(f"`{cell}` is a channel or method term, not a modification: it belongs in comment[label]; "
+                       "declare the reagent's UNIMOD modification here instead")
+        elif (pp == "protein n-term" or "protein n-term" in ta.lower()) and (
+                REAGENT.search(name) or (labelled and DIMETHYL.search(name))):
+            out.append(f"`{cell}`: {name} labels every peptide N-terminus after digestion, but this declares the "
+                       "protein N-terminus only; declare PP=Any N-term (TA=K as its own column)")
+        elif pp and re.search(r"protein [nc]-term", ta, re.I):
+            out.append(f"`{cell}`: the terminus is in both TA= and PP=, which converts to an unknown modification "
+                       "name; keep TA= for amino acids (or N-term/C-term) and the position in PP=")
+    return out
+
+
 def section(sdrf, record=None, params=None):
     found = problems(sdrf, record, params)
+    misplaced = position_problems(sdrf)
     out = ["## Labelling (sdrf_label.py)", ""]
-    if not found:
+    if not found and not misplaced:
         out.append("The label column is consistent with the modifications, the record's quantification method and the search parameters that were read.")
         return "\n".join(out) + "\n"
+    if misplaced:
+        out += ["IMPORTANT: modification parameters the search would misread:", ""]
+        out += [f"- {m}" for m in misplaced[:LIMIT]] + [""]
+    if not found:
+        return "\n".join(out)
     out += [
         "BLOCKER: every row says label free, but a source names a labelling reagent. A multiplexed study needs one row "
         "per channel of each file, with the reagent in comment[label]. Check the study's methods before "

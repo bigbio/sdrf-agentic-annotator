@@ -4,8 +4,9 @@ nextflow.enable.types = true
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 SDRF_COVERAGE - deterministic run coverage of an SDRF against the PRIDE deposit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-A plain (non-agent) process that runs before each review. `sdrf-tools fetch` writes the
-deposit's run list to evidence/files.json. `sdrf-tools audit-existing --json` compares it with
+A plain (non-agent) process that runs before each review. `sdrf-tools fetch --no-paper` writes the
+deposit's run list to evidence/files.json; it skips Europe PMC, which neither the coverage nor
+the checks read, so a Europe PMC outage cannot leave the coverage unmeasured. `sdrf-tools audit-existing --json` compares it with
 the SDRF's `comment[data file]` values. <pxd>.coverage.json is the `coverage` block of that
 report: deposited_runs, annotated_runs, matched_runs, fraction, missing and invented.
 If the deposit cannot be read, the file has `fraction: null` and an `error`.
@@ -21,8 +22,7 @@ process SDRF_COVERAGE {
 
     label 'process_single'
 
-    // Exit 2 is a failed PRIDE or Europe PMC lookup. Europe PMC answers 500 in bursts, so each retry waits
-    // 1, 2 then 3 minutes; after three retries the task writes an `error` instead. The wait is in the
+    // Exit 2 is a failed PRIDE lookup. Each retry waits 1, 2 then 3 minutes; after three retries the task writes an `error` instead. The wait is in the
     // directive, not the script, so the task hash (and -resume of running campaigns) is unchanged.
     errorStrategy {
         if (task.exitStatus == 2) {
@@ -59,7 +59,7 @@ process SDRF_COVERAGE {
     script:
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     """
-    if sdrf-tools fetch ${pxd} --out evidence > fetch.log 2>&1; then
+    if sdrf-tools fetch ${pxd} --no-paper --out evidence > fetch.log 2>&1; then
         # checks v2 (absolute paths). runs inside a zip of the deposit count as deposited runs (bin/archive_runs.py)
         archive_runs.py evidence/files.json > archive.log 2>&1 || true
         # Exit 1 only means the audit has blockers; the coverage block is still complete.
