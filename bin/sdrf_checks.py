@@ -16,6 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import sdrf_design
 import sdrf_identity
 import sdrf_label
 
@@ -87,6 +88,7 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None):
         out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
     out.append(sdrf_identity.section(sdrf))
     out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None))
+    out.append(sdrf_design.section(sdrf))
     return "\n".join(out)
 
 
