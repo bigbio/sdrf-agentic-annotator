@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- `conf/base.config` pins the runner image built from main with the sdrf-skills `sha-2425028` bundle (`sha256:fcb38013`).
 - `SDRF_COVERAGE` runs `sdrf-tools fetch --no-paper` (sdrf-skills `sha-2425028` bundle): coverage needs only the PRIDE file list, so a Europe PMC outage no longer leaves it unmeasured and makes the refine gate keep the baseline.
 - `bin/sdrf_label.py` takes dimethyl labelling from the record's quantification method and MaxQuant labels, and flags reagent modifications on the protein N-terminus only, a protein terminus in both `TA=` and `PP=`, and channel terms written as modifications.
 - `conf/base.config` pins the runner image built from main with the sdrf-skills `sha-4732001` bundle (`sha256:16fd576b`).
