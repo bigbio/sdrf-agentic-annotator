@@ -38,6 +38,36 @@ agent SDRF_REFINE {
         baseline leaves empty or `not available` when a source supports them. Keep every other
         baseline value: change a value only when a source contradicts it.
 
+        Paper first. The baseline's label, age, disease and phenotype, organism part and compared variables are
+        the values most often wrong, because they were taken from the PRIDE record text. Audit them against the
+        paper, not the record:
+          1. Find the paper from evidence/pride.json (references, PubMed id) and, when it is open access, read its
+             full text from Europe PMC (https://www.ebi.ac.uk/europepmc/webservices/rest/<PMCID>/fullTextXML):
+             the methods, the figure legends and the captions of the supplementary tables.
+          2. When the paper has no open full text, use the deposited result files and say so. Read only the head of
+             a file (`curl -s -r 0-262143 <url>`): in proteinGroups.txt or evidence.txt, `Reporter intensity N`
+             columns mean TMT (iTRAQ for 4 or 8) with N channels, `Intensity L`/`Intensity H` columns or a
+             `Labeling state` above 0 mean SILAC; mqpar.xml lists isobaricLabels and labels; an mzTab file lists
+             `quantification_reagent` per assay; a FragPipe workflow with the TMT integrator on means TMT.
+          3. Label: when the paper or the files show TMT, iTRAQ or SILAC but the baseline says label free,
+             rebuild the table with one row per file and channel, the reagent in comment[label], and each
+             channel's sample from the paper or its supplement. Never invent a channel identity: follow the skill's
+             channel-map ladder and leave an unrecoverable channel `not available`.
+          4. Organism part: the tissue of origin stated in the paper; for a cell line the Cellosaurus site of
+             origin. `cell culture`, `primary cell` and `cell line` are not organism parts.
+          5. Age: the ages or age range the paper gives, as `NY`, `NM` or `NW`; a range as `40Y-60Y`. Write
+             `not available` only when neither the paper nor the supplement gives one.
+          6. Compared variables (diet, genotype, knockdown, treatment and dose, time point, disease state, sleep
+             deprivation, social rank): capture each as a characteristic of the sample, in the column that fits
+             (`characteristics[phenotype]`, `[treatment]`, `[genotype]`, `[disease]`), with an ontology term looked
+             up in OLS (https://www.ebi.ac.uk/ols4/api/search?q=<text>&ontology=<efo|mondo|hp|mp|pato|chebi>) and
+             the text kept when no term fits. Add a `factor value[...]` for each variable the paper compares, with
+             the same values as its characteristic. Take each run's group from the deposited metadata; a run whose
+             group cannot be recovered is `not available`, never the first sample's value.
+          7. In the evidence manifest, give for each value you changed its source: the paper's section or table,
+             a result file, or the PRIDE record. A value supported only by the PRIDE record text is lower
+             confidence than one from the paper or the files.
+
         Before you finish, Step 9 of the skill and `sdrf-tools check <sdrf>` must pass on the
         refined SDRF. `sdrf-tools check` must not report "ISSUES FOUND".
 

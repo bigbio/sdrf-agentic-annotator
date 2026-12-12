@@ -64,6 +64,9 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_summary = REFINE_DECISION.out.summary
         ch_refine_decision = REFINE_DECISION.out.decision
         ch_refine_verdict = REFINE_DECISION.out.verdict
+        // An accepted refined SDRF is stamped like an annotated one: this pipeline as its annotation tool and
+        // its samples named <PXD>-Sample-<n>. An existing SDRF that was kept is not renamed.
+        ch_final = SDRF_STAMP(ch_refine_decision.filter { d -> d.chosen == 'refined' }.map { d -> record(pxd: d.pxd, sdrf: d.sdrf) })
     }
     else if (isTrue(params.review_existing)) {
         // Review an SDRF that is already annotated (the folder of an earlier annotate task, `ref_dir`):

@@ -33,6 +33,34 @@ nextflow_function {
         }
     }
 
+    test("a refined PASS is better when neither coverage can be measured") {
+        when {
+            function {
+                """
+                input[0] = [verdict: 'FAIL', confidence: 0.9, coverage: null]
+                input[1] = [verdict: 'PASS', confidence: 0.8, coverage: null]
+                """
+            }
+        }
+        then {
+            assert function.result == true
+        }
+    }
+
+    test("an unmeasurable refined coverage is not better than a measured baseline") {
+        when {
+            function {
+                """
+                input[0] = [verdict: 'FAIL', confidence: 0.9, coverage: 1.0]
+                input[1] = [verdict: 'PASS', confidence: 0.8, coverage: null]
+                """
+            }
+        }
+        then {
+            assert function.result == false
+        }
+    }
+
     test("two PASSes need a higher refined confidence") {
         when {
             function {

@@ -203,10 +203,11 @@ def isBetter(base, refined) {
     if (refined.verdict != 'PASS') {
         return false
     }
-    if (refined.coverage == null) {
+    // A refined SDRF whose coverage cannot be measured is accepted only when the baseline's cannot be either
+    if (refined.coverage == null && base.coverage != null) {
         return false
     }
-    if (base.coverage != null && refined.coverage < base.coverage) {
+    if (base.coverage != null && refined.coverage != null && refined.coverage < base.coverage) {
         return false
     }
     if (base.verdict != 'PASS') {

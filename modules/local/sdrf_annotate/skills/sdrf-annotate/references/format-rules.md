@@ -11,13 +11,16 @@ template union; this file is the reasoning behind them.
 - Each **row** = one MS run (one raw file linked to one sample via a label channel)
 - Each **column** = a property of the sample or run
 - Column names are **case-sensitive** and follow the patterns above
-- First column is always `source name` (unique biological sample identifier)
+- First column is always `source name` (**one biological sample = one `source name`**): multiple LC-MS technical replicates and fractions of the same biological sample MUST share a single `source name` (distinguished by `assay name`, `comment[technical replicate]`, `comment[fraction identifier]`, and `comment[data file]`), whereas independent biological replicates MUST carry distinct `source name`s (never assign multiple `characteristics[biological replicate]` values to one `source name`, and never split technical injections into `S1_tech1`/`S1_tech2` sources)
 - Row identity: (`source name`, `assay name`, `comment[label]`) MUST be unique (error); (`source name`, `assay name`) SHOULD be unique (warning). In multiplexed (TMT/iTRAQ) data the same `assay name` deliberately repeats across label channels, so `source name`+`assay name` alone is NOT unique.
-- De-duplication coordinate: (`source name`, `characteristics[biological replicate]`, `comment[technical replicate]`, `comment[fraction identifier]`) must be unique across rows — never use `technical replicate` or `fraction identifier` as a row counter
+- De-duplication coordinate: (`source name`, `characteristics[biological replicate]`, `comment[technical replicate]`, `comment[fraction identifier]`, `comment[label]`) must be unique across rows — never use `technical replicate` or `fraction identifier` as a row counter. The label is part of it: the light and heavy populations of one pulsed (dynamic) SILAC culture, or the channels of one multiplexed run, legitimately share the other four, so do not split the sample or invent technical replicates to tell them apart
 - No trailing whitespace in any cell or column name
 - No empty cells in required columns
 - **Data files are vendor RAW** (`.raw`/`.d`/`.wiff`/`.wiff2`) in `comment[data file]` — never peak lists (`.mgf`/`.mzML`/`.mzXML`); a peak-list reference validates structurally but breaks reprocessing
-- **At least one `factor value[...]`** column must be present (the experimental variable)
+- **If the study has a comparison, at least one varying `factor value[...]`** column must be present
+  (mirroring the `characteristics[...]` column of the experimental variable) — **never leave a multi-group comparison hidden inside `source name` tokens alone**. When a compared material class has no accurate UBERON/BTO anatomical term, leave `characteristics[organism part]` as `not available` where appropriate (never force a wrong ontology term) and add an explicit free-text `characteristics[sample material]` (or `characteristics[sample group]`) + `factor value[sample material]` pair. A genuinely single-condition dataset (one sample type, replicate
+  injections or fractions only) has no factor column; `sdrf_review.py` reports that as the
+  advisory `no_factor_value`, not an error. Never invent a constant or composition factor to satisfy a column count.
 - **Acquisition method**: `comment[proteomics data acquisition method]` is REQUIRED for MS files and must be a descendant of `PRIDE:0000659` (DDA `PRIDE:0000627`, DIA `PRIDE:0000450`, PRM `PRIDE:0000629`, SRM `PRIDE:0000630`); never `NCIT:C161786`/`MS:1000206`, and there is no `comment[dia method]` column
 - **Carrier / reference channels** (single-cell / TMT): `comment[carrier channel]` = `PRIDE:0000901`, `comment[reference channel]` = `PRIDE:0000899` (not `PRIDE:0000941`/`0000942`); values are TMT channel labels (e.g. `TMT131C`)
 - **Never write SDRF with pandas `to_csv`** — it renames legitimately repeated headers (`comment[modification parameters].1`); write raw TSV preserving duplicated column names
@@ -128,13 +131,32 @@ The UNIMOD:1 ↔ UNIMOD:21 swap is the **#1 most common error** in SDRF files (~
 | Label Type | comment[label] value | Rows per raw file |
 |---|---|---|
 | Label-free | `label free sample` | 1 row per file |
-| TMT6plex | `TMT126`, `TMT127N`, `TMT127C`, `TMT128N`, `TMT128C`, `TMT129N` | 6 rows per file |
-| TMT10plex | TMT126 through TMT131N | 10 rows per file |
-| TMT11plex | TMT126 through TMT131C | 11 rows per file |
+| TMT6plex | `TMT126`, `TMT127`, `TMT128`, `TMT129`, `TMT130`, `TMT131` | 6 rows per file |
+| TMT10plex | `TMT126`, `TMT127N`, `TMT127C`, `TMT128N`, `TMT128C`, `TMT129N`, `TMT129C`, `TMT130N`, `TMT130C`, `TMT131` | 10 rows per file |
+| TMT11plex | the TMT10plex set with `TMT131` split into `TMT131N` and `TMT131C` | 11 rows per file |
 | TMT16plex (TMTpro) | TMT126 through TMT134N | 16 rows per file |
 | TMT18plex (TMTpro) | TMT126 through TMT135N | 18 rows per file |
 | SILAC | `SILAC light`, `SILAC medium`, `SILAC heavy` | 2-3 rows per file |
 | iTRAQ4plex | `iTRAQ114`, `iTRAQ115`, `iTRAQ116`, `iTRAQ117` | 4 rows per file |
+
+TMT6plex uses the six **nominal** channels `TMT126`…`TMT131`; the N/C-suffixed names
+(`TMT127N`, `TMT127C`, `TMT128N`, …) only exist in TMT10plex and higher. Writing a
+`TMT127N`-style label for a six-plex still passes `parse_sdrf`, so it is not caught by
+validation - check the reagent kit before copying a channel list from a higher-plex dataset.
+
+**SILAC: one sample or two?** Decide this from the methods before writing the rows.
+- *Pulse or dynamic SILAC* (one culture is switched from light to heavy medium and harvested): the light and heavy
+  rows of a raw file are the same biological sample. Give them one `source name` per raw file and keep the channels
+  in `comment[label]`. Writing two source names splits one culture into two samples and breaks the pairing for anyone
+  who groups by source name.
+- *Mixed samples* (light and heavy cultures that differ, e.g. wild type light and mutant heavy, or control and treated):
+  each channel is its own sample, so each gets its own `source name`, and a characteristic or factor (genotype,
+  treatment) must differ between them. If the channels have different source names but identical characteristics,
+  the file does not say what the channels are; read the methods before leaving it so.
+- Declare each label once in `comment[modification parameters]` (Lys8 `UNIMOD:259`, Arg10 `UNIMOD:267`) and only the
+  amino acids the methods name; a second column with the same modification is an error, not extra evidence.
+- Light/heavy assignment can be swapped between replicates. Take it from the methods or the results files, not from
+  the order of the file names.
 
 Row count formula:
 ```text

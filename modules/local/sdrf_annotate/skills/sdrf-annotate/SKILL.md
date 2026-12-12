@@ -150,7 +150,7 @@ caller may give other names; then use those everywhere below.
 | `<PXD>.evidence.json` | the evidence manifest (Step 9.5); schema: `sdrf-tools schema-check --print-schema evidence-manifest` |
 | `<PXD>.report.md` | the final report (Step 10); written also when no SDRF could be built |
 
-`samples.tsv` and `technical.tsv` (Steps 3-5) are working files, not outputs. Keep them until the
+`samples.tsv`, `technical.tsv` and an optional `runs.tsv` (Steps 3-5) are working files, not outputs. Keep them until the
 review passes, because every fix edits them and rebuilds. `evidence/` holds the project record
 (`pride.json`, `files.json`, `manuscript.txt`) that the manifest cites. In offline mode it is
 input: do not change it.
@@ -211,6 +211,11 @@ takes multiple values, the value form (`bare value`, `NT=<name>;AC=<accession>`,
 `<number> ppm|Da`, `integer`), and which reserved words it permits. Keep it in context; do
 **not** read `TERMS.tsv`, the template YAMLs or the spec README to learn the same thing.
 
+Pin each template to the version the spec has released (its `latest` in
+`spec/sdrf-proteomics/sdrf-templates/templates.yaml`) as `-t <template>@<version>`, and pass the same
+pins to `build`: the installed sdrf-pipelines can bundle a newer, not yet accepted version and
+otherwise stamps it into `comment[sdrf template]` and the contract header.
+
 `contract` and `build` need `sdrf-pipelines`; if the `python3` on your PATH cannot import it
 but `parse_sdrf` is installed, they re-run themselves under `parse_sdrf`'s interpreter. Do not
 go looking for another Python yourself.
@@ -226,19 +231,15 @@ the evidence:
 | `files` | yes | the **fractions of one injection**, comma-separated, in fraction order (one file if unfractionated) |
 | `label` | yes | `label free sample`, or one channel (`TMT126`, `TMT127N`, `iTRAQ114`, `SILAC heavy`) — never a plex name like `TMT10`. `label free sample` is a default, not a finding: when the prefill's `label` lists TMT, iTRAQ or SILAC (basis `record`, `text` or `params`), the study is labelled; read the methods for the plex and the channel map, and give one row per channel. Choose `label free sample` only when no source names a reagent, or when the methods show the labelling was not applied to these runs |
 | `assay name` | no | only to override the default (the file stem, shared by every channel of a multiplexed run) |
-| `technical replicate` | no | integer; default 1 |
+| `technical replicate` | no | integer; leave empty on every row when unknown (SDRF 2.0.0: no placeholder 1, the column is then left out) |
+| `fraction identifier` | no | comma list parallel to `files`, the nominal fraction of each file (e.g. `1,2,5` when F03-F04 are missing); default is the position in `files` |
 | `characteristics[...]` | as evidenced | bare values; `not available` only where the contract allows it |
 | `factor value[...]` | as designed | the variable(s) the study compares |
 
-**Replicates are separate rows, not a longer `files` list.** One source name is one biological
-sample. A sample measured in three runs is three rows with the same source that differ in
-`technical replicate`; a comma list means fractions of a single injection. Independent
-biological replicates are different samples: each gets its own source name (and its own
-`characteristics[biological replicate]` value). Never reuse one source name for two biological
-replicate values: source-based quantification would merge independent replicates, and the
-pipeline's identity check blocks it. `build` refuses
-two rows that share (source, biological replicate, technical replicate, fraction) — that is
-the row coordinate the community review gate checks — rather than renumber them for you.
+**Replicates are separate rows, not a longer `files` list — and one `source name` is one biological sample.**
+- Multiple LC-MS technical replicates (re-injections) and fractions of the **same** biological sample **must share a single `source name`**, differentiated by `assay name`, `technical replicate` (`1..n`), `fraction identifier`, and `files` (`comment[data file]`). Minting a distinct `source name` per technical injection (`S1_tech1`, `S1_tech2`) breaks downstream quantitative design parsers.
+- Conversely, independent biological replicates are distinct biological samples and **must have distinct `source name`s** (never collapse multiple `characteristics[biological replicate]` values under one `source name`).
+- A comma list in `files` means fractions of a single injection. `build` refuses two rows that share `(source, biological replicate, technical replicate, fraction, label)` — the row coordinate the community review gate checks — rather than renumber them for you.
 
 Multiplexed runs: one row per (source, channel), each listing the run file(s) in `files`. A
 channel the run does not use gets a row with an **empty** `source name`; `build` emits
@@ -259,8 +260,28 @@ comment[instrument]	NT=Orbitrap Fusion Lumos;AC=MS:1002732
 comment[modification parameters]	NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=Fixed|NT=Oxidation;AC=UNIMOD:35;TA=M;MT=Variable
 ```
 
+A digest that combines enzymes (Lys-C + trypsin) lists both in `comment[cleavage agent details]`
+separated by `|`; `build` repeats that column. Any other single-value column given several values is
+refused rather than truncated.
+
 `comment[sdrf template]` and `technology type` are filled by `build` from the templates you
 pass; do not add them.
+
+### 3.4 Optional `runs.tsv` — values that differ between runs of one source
+
+When a comment value differs between the data files of one source (collision energy per
+acquisition method, a second digest only on some runs), write it per run instead of editing
+the built SDRF. Use a `data file` column naming the file as in `files`, plus the `comment[...]`
+columns that vary. A non-empty cell replaces the `samples.tsv` and `technical.tsv` value for that
+file only, and for every channel of a multiplexed run. An empty cell keeps the inherited value.
+Repeated columns take `|` here too. `build` refuses a file no `samples.tsv` row lists, a column
+outside the templates, sample properties (`characteristics[...]`, `factor value[...]`) and the
+structural columns: fractions go in `samples.tsv`'s `fraction identifier`.
+
+```text
+data file	comment[collision energy]
+S1_IP_1.raw	25 NCE;30 NCE;35 NCE
+```
 
 Steps 4 and 5 tell you how to find the *values* for these two tables. Step 6 builds.
 
@@ -295,14 +316,16 @@ files with `techsdrf`.
 ```bash
 sdrf-tools build \
   --samples samples.tsv --technical technical.tsv --files evidence/files.json \
-  -t <template1> [-t <template2> ...] -o <PXD>.sdrf.tsv
+  [--runs runs.tsv] -t <template1> [-t <template2> ...] -o <PXD>.sdrf.tsv
 ```
 
-`build` assigns one row per (source, file); `comment[fraction identifier]` from the position
-in `files` (1 for a single file); `comment[technical replicate]` from the column or 1;
-`assay name` from the file stem unless you set it; the contract's column order with factor
-values last. Every file in `files.json` should be claimed by exactly one source (or, when
-multiplexed, by one row per channel).
+`build` assigns one row per (source, file); `comment[fraction identifier]` from the
+`fraction identifier` column, else the position in `files` (1 for a single file); `comment[technical replicate]` only from the column, on every row or on none (a placeholder 1 is not written);
+`assay name` from the file stem unless you set it; the contract's column order, then any
+`technical.tsv` column the templates do not define (an extra `characteristics[...]` or
+`factor value[...]` joins the columns of its kind), with factor values last. Every file in
+`files.json` should be claimed by exactly one source (or, when multiplexed, by one row per
+channel).
 
 If `build` refuses, it names the table and row. Fix that row and run it again. It refuses,
 rather than guesses, an incomplete channel map (6.1). **If `build` cannot be run at all** — the
@@ -313,16 +336,17 @@ this step exists to prevent, and on a large dataset it will not even fit in one 
 ### 6.1 Multiplexed: exhaust every source of the channel→sample map before BLOCKING
 
 Inventing a channel identity is the worst failure this skill can produce, and a missing map in
-PRIDE is not proof that none exists. Read [references/channel-map.md](references/channel-map.md)
-and work its ladder (paper and supplementary → deposited PRIDE files → Europe PMC supplementary →
+PRIDE is not proof that none exists. Run `sdrf-tools channel-evidence <PXD>` first (step 6.0 of
+[references/channel-map.md](references/channel-map.md)): it gathers the paper, supplementary tables and deposited design
+files and keeps only answers whose quote is in the source. Then work the ladder in that file (paper and supplementary → deposited PRIDE files → Europe PMC supplementary →
 repositories cited in Data Availability → cross-validation) before declaring the dataset BLOCKED.
 
 ## Step 7: Set Factor Values
 
-1. Identify what is being compared (disease vs control? treatment vs untreated?)
+1. Identify what is being compared (disease vs control? treatment vs untreated? sample class A vs sample class B?)
 2. Add a `factor value[<variable>]` column to `samples.tsv` (e.g., `factor value[disease]`);
    `build` places it last
-3. Copy values from the corresponding characteristics column
+3. Copy values from the corresponding `characteristics[<variable>]` column
 4. If multiple factors → one `factor value[...]` column per factor
 
 **Read the design from the study, not from the first sample.** Before you settle the factors, read the
@@ -338,6 +362,8 @@ say which run belongs to which group, write `not available` for those runs, use 
 column (`not available` for unknown, `not applicable` for does not apply), and say so in the notes.
 The pipeline's design check flags these omissions, so a table without them fails review.
 
+**Never leave a multi-group comparison hidden inside `source name` strings.** Whenever a study compares two or more sample classes, conditions, treatments, or biological materials (for example, intestinal fluid vs. carbonate-associated organic matrix), encode the grouping explicitly in a `characteristics[<variable>]` column paired with a matching `factor value[<variable>]` column. If one or more compared materials have no accurate UBERON/BTO anatomical ontology term, set `characteristics[organism part]` to `not available` on those rows rather than forcing an inaccurate anatomical term, and add an explicit free-text column such as `characteristics[sample material]` (or `characteristics[sample group]`) mirrored in `factor value[sample material]` (`build` places custom `characteristics[...]` after contract characteristics and `factor value[...]` columns last).
+
 **Do not invent a factor value column for sample composition.** A quantity that describes
 what was added to the sample during preparation — a spiked protein/peptide/mixture and how
 much of it, a carrier amount, a dilution — is sample metadata, not the compared variable. It
@@ -351,8 +377,11 @@ a gap to fill with an unrelated column.
 
 Two rows in `technical.tsv`; the third column is `build`'s:
 
-- `comment[sdrf version]` → the technology template's version as the contract header prints
-  it (e.g. `v1.1.0` for `ms-proteomics v1.1.0`); do not read `templates.yaml` for it
+- `comment[sdrf version]` → the SDRF-Proteomics **specification** version: `v2.0.0` for every new SDRF
+  (the `:spec-version:` line of `spec/sdrf-proteomics/README.adoc`). It is not a template version: those are a
+  separate track (`spec/sdrf-proteomics/VERSIONING.adoc`) and go only into `comment[sdrf template]`.
+  A file that declares `v1.1.0` or `v1.2.0` was written against a pre-release of 2.0.0 (the draft numbers were never
+  released); when you revise such a file, declare `v2.0.0` and check it against the 2.0.0 templates
 - `comment[sdrf annotation tool]` → `manual curation` (or the tool name if applicable)
 - `comment[sdrf template]` → filled by `build`, one column per template you passed with `-t`
 
@@ -385,7 +414,7 @@ quantms performs rejects files that validate cleanly (see
 exit code to `<PXD>.validation.txt`, every round.
 
 If it reports errors:
-1. Change the offending **value in `samples.tsv` or `technical.tsv`** — never `Edit`
+1. Change the offending **value in `samples.tsv`, `technical.tsv` or `runs.tsv`** — never `Edit`
    `<PXD>.sdrf.tsv`, and do not read it back; the tables are the source, the SDRF is output.
 2. Run `build` again (Step 6), then validate again.
 3. **Stop after the second validation.** If errors remain, list them verbatim in the report
