@@ -1,3 +1,4 @@
+import pytest
 import json
 
 import sdrf_label
@@ -131,3 +132,73 @@ def test_a_parameter_file_over_the_size_limit_is_not_parsed(tmp_path):
 
 def test_missing_files_listing_gives_no_classes(tmp_path):
     assert sdrf_label.params_classes(tmp_path / "none.json") == set()
+
+
+def test_dimethyl_quantification_method_in_the_record_is_a_problem(tmp_path):
+    rec = record(tmp_path, quantificationMethods=[{"name": "Dimethyl labeling"}])
+    found = sdrf_label.problems(sdrf(tmp_path, [("s1", LF, CARB, "a.raw")]), rec)
+    assert [k for k, _ in found] == ["record"] and "dimethyl" in found[0][1]
+
+
+def test_dimethyl_as_an_identified_ptm_is_not_a_label(tmp_path):
+    rec = record(tmp_path, identifiedPTMStrings=["Dimethyl"], quantificationMethods=[])
+    assert sdrf_label.problems(sdrf(tmp_path, [("s1", LF, CARB, "a.raw")]), rec) == []
+
+
+def test_maxquant_dimethyl_labels_give_the_dimethyl_class():
+    xml = ("<MaxQuantParams><parameterGroups><parameterGroup><multiplicity>2</multiplicity>"
+           "<labels><string>DimethLys0;DimethNter0</string><string>DimethLys4;DimethNter4</string></labels>"
+           "</parameterGroup></parameterGroups></MaxQuantParams>")
+    assert sdrf_label.mqpar_classes(xml.encode()) == {"dimethyl"}
+
+
+TMT_NTERM = "NT=TMT6plex;AC=UNIMOD:737;PP=Protein N-term;MT=Fixed"
+
+
+def test_a_labelling_reagent_on_the_protein_n_terminus_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", TMT, TMT_NTERM, "a.raw")])
+    found = sdrf_label.position_problems(p)
+    assert len(found) == 1 and "TMT6plex" in found[0]
+    assert "IMPORTANT" in sdrf_label.section(p)
+
+
+def test_dimethyl_on_the_protein_n_terminus_of_a_dimethyl_study_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", "NT=DIMETHYL4;AC=PRIDE:0000850", "NT=Dimethyl:2H(4);AC=UNIMOD:199;PP=Protein N-term;MT=Fixed", "a.raw")])
+    assert len(sdrf_label.position_problems(p)) == 1
+
+
+def test_dimethyl_ptm_on_the_protein_n_terminus_of_a_label_free_study_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", LF, "NT=Dimethyl;AC=UNIMOD:36;PP=Protein N-term;MT=Variable", "a.raw")])
+    assert sdrf_label.position_problems(p) == []
+
+
+def test_a_labelling_reagent_on_any_n_terminus_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", TMT, "NT=TMT6plex;AC=UNIMOD:737;PP=Any N-term;MT=Fixed", "a.raw")])
+    assert sdrf_label.position_problems(p) == []
+    assert "IMPORTANT" not in sdrf_label.section(p)
+
+
+def test_a_terminus_written_as_a_target_amino_acid_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", TMT, "NT=TMT6plex;AC=UNIMOD:737;TA=K,Protein N-term;MT=Fixed", "a.raw")])
+    found = sdrf_label.position_problems(p)
+    assert len(found) == 1 and "TA=" in found[0] and "PP=" in found[0]
+
+
+def test_a_channel_term_written_as_a_modification_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", "NT=DIMETHYL0;AC=PRIDE:0000848", "NT=DIMETHYL0;AC=PRIDE:0000848", "a.raw")])
+    found = sdrf_label.position_problems(p)
+    assert len(found) == 1 and "comment[label]" in found[0]
+
+
+@pytest.mark.parametrize("cell", [
+    "NT=iTRAQ8plex;AC=UNIMOD:730;TA=K,N-term;MT=Fixed",          # converter reads N-term as the peptide N-terminus
+    "NT=Acetyl;AC=UNIMOD:1;TA=N-term;PP=Protein N-term;MT=Variable",
+    "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable",       # no PP: converted to Acetyl (Protein N-term)
+])
+def test_terminus_forms_the_converter_reads_correctly_are_fine(tmp_path, cell):
+    assert sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")])) == []
+
+
+def test_a_protein_terminus_in_both_ta_and_pp_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;PP=Protein N-term;MT=Variable", "a.raw")])
+    assert len(sdrf_label.position_problems(p)) == 1
