@@ -193,7 +193,7 @@ def test_a_channel_term_written_as_a_modification_is_a_problem(tmp_path):
 @pytest.mark.parametrize("cell", [
     "NT=iTRAQ8plex;AC=UNIMOD:730;TA=K,N-term;MT=Fixed",          # converter reads N-term as the peptide N-terminus
     "NT=Acetyl;AC=UNIMOD:1;TA=N-term;PP=Protein N-term;MT=Variable",
-    "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable",       # no PP: converted to Acetyl (Protein N-term)
+    "NT=Acetyl;AC=UNIMOD:1;PP=Protein N-term;MT=Variable",       # read as Acetyl (Protein N-term) by OpenMS and MaxQuant
 ])
 def test_terminus_forms_the_converter_reads_correctly_are_fine(tmp_path, cell):
     assert sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")])) == []
@@ -232,3 +232,10 @@ def test_a_silac_channel_that_names_its_isotopes_is_fine(tmp_path):
 def test_a_light_only_silac_file_is_fine(tmp_path):
     p = sdrf(tmp_path, [("s1", "SILAC light", CARB, "a.raw")])
     assert sdrf_label.position_problems(p) == []
+
+
+def test_a_protein_terminus_written_only_as_a_target_is_a_problem(tmp_path):
+    # OpenMS reads TA=Protein N-term, but the MaxQuant conversion drops it from the variable modifications
+    p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable", "a.raw")])
+    found = sdrf_label.position_problems(p)
+    assert len(found) == 1 and "PP=Protein N-term" in found[0] and "MaxQuant" in found[0]
