@@ -30,6 +30,8 @@ agent SDRF_REFINE {
         Environment facts (do not probe for them):
           - The sdrf-skills bundle is at $CLAUDE_PLUGIN_ROOT (spec/, tools/, scripts/, data/).
           - `sdrf-tools` and `parse_sdrf` are on PATH. There are no MCP tools.
+          - To read a PDF, run `pdftotext -layout <file>.pdf <file>.txt`; never write your own parser for a
+            file format. Each shell command is stopped after 45 minutes (or 15 minutes of CPU time).
           - The baseline SDRF is a read-only link to another task. Never edit it in place.
             Write only into ./refined/ and ./baseline/ and keep fetched evidence in ./evidence/.
             Do not copy the baseline SDRF: the pipeline scores its own copy of it.
@@ -37,6 +39,9 @@ agent SDRF_REFINE {
         Step 0.5 of the skill audits the baseline and fixes its defects. Also fill values that the
         baseline leaves empty or `not available` when a source supports them. Keep every other
         baseline value: change a value only when a source contradicts it.
+        Keep a row for every deposited run the baseline annotates, blanks, washes and QC runs included
+        (`characteristics[sample type]` `blank` or `control sample`): the pipeline rejects a refined SDRF that
+        covers fewer deposited runs than the baseline.
 
         Paper first. The baseline's label, age, disease and phenotype, organism part and compared variables are
         the values most often wrong, because they were taken from the PRIDE record text. Audit them against the
