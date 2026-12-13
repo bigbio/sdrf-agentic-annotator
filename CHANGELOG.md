@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- `bin/sdrf_label.py` flags SILAC heavy or medium channels when no `Label:` modification is declared: the sdrf-pipelines conversion then assumes Arg10 or Arg6, which searches the wrong label in a Lys8 study. Channels that name their isotopes pass.
 - `conf/base.config` pins the runner image built from main with the agent shell limits and `pdftotext` (`sha256:3fbbf223`).
 - Agent shell limits: the runner image sets `BASH_ENV=/etc/agent-shell-limits.sh`, which runs each shell command an agent issues under a 15-minute CPU-time and a 45-minute wall-clock limit (`AGENT_CPU_SECONDS`, `AGENT_WALL_SECONDS`) and explains a stop. pi sets no limit, so one looping command held a refine task for hours. The image adds `pdftotext` (poppler-utils), and the agent prompts point to it instead of a self-written parser.
 - Refine keeps a row for every deposited run the baseline annotates, blanks and QC runs included, since the gate rejects a refined SDRF with lower coverage.
