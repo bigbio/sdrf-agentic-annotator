@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- Agent shell limits: the runner image sets `BASH_ENV=/etc/agent-shell-limits.sh`, which runs each shell command an agent issues under a 15-minute CPU-time and a 45-minute wall-clock limit (`AGENT_CPU_SECONDS`, `AGENT_WALL_SECONDS`) and explains a stop. pi sets no limit, so one looping command held a refine task for hours. The image adds `pdftotext` (poppler-utils), and the agent prompts point to it instead of a self-written parser.
+- Refine keeps a row for every deposited run the baseline annotates, blanks and QC runs included, since the gate rejects a refined SDRF with lower coverage.
 - `conf/base.config` pins the runner image built from main with the sdrf-skills `sha-2425028` bundle (`sha256:fcb38013`).
 - `SDRF_COVERAGE` runs `sdrf-tools fetch --no-paper` (sdrf-skills `sha-2425028` bundle): coverage needs only the PRIDE file list, so a Europe PMC outage no longer leaves it unmeasured and makes the refine gate keep the baseline.
 - `bin/sdrf_label.py` takes dimethyl labelling from the record's quantification method and MaxQuant labels, and flags reagent modifications on the protein N-terminus only, a protein terminus in both `TA=` and `PP=`, and channel terms written as modifications.

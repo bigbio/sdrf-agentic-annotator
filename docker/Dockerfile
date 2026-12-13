@@ -16,7 +16,7 @@ FROM public.cr.seqera.io/nextflow/nf-agent-pi:0.6.0
 
 # safe.directory: the review gate runs git on repositories owned by another uid.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git curl ca-certificates jq \
+    && apt-get install -y --no-install-recommends git curl ca-certificates jq poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && git config --system --add safe.directory '*'
 
@@ -25,6 +25,12 @@ RUN apt-get update \
 COPY find-guard.sh /usr/local/bin/find
 RUN chmod 0755 /usr/local/bin/find && [ "$(command -v find)" = /usr/local/bin/find ] \
     && ! find / -maxdepth 0 2>/dev/null
+
+# pi sets no time limit on an agent's shell commands; BASH_ENV runs each one under CPU-time and wall-clock
+# limits (AGENT_CPU_SECONDS, AGENT_WALL_SECONDS; see the script). pdftotext (poppler-utils, above) reads PDFs.
+COPY agent-shell-limits.sh /etc/agent-shell-limits.sh
+ENV BASH_ENV=/etc/agent-shell-limits.sh
+RUN command -v pdftotext && [ "$(bash -c 'echo ok')" = ok ]
 
 COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=sdrf-skills /opt/sdrf-skills /opt/sdrf-skills
