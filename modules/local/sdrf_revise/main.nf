@@ -8,6 +8,8 @@ agent SDRF_REVISE {
         The sdrf-skills bundle is at `/opt/sdrf-skills` (the `SDRF_SKILLS_ROOT` environment variable): resolve
         skill paths such as `spec/sdrf-proteomics/TERMS.tsv` or `skills/sdrf-annotate/references/gather-context.md`
         against it. Never search the whole filesystem (`find /`): on a cluster it hangs for tens of minutes.
+        To read a PDF, run `pdftotext -layout <file>.pdf <file>.txt`; never write your own parser for a file
+        format. Each shell command is stopped after 45 minutes (or 15 minutes of CPU time).
         `evidence/`, if present, holds the record from `sdrf-tools fetch`. You have network access, so
         this is not offline mode.
         The input files are read-only links. Copy `samples.tsv` and `technical.tsv` to `revised/` and fix
