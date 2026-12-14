@@ -14,8 +14,10 @@ without reading the paper:
             compared variable and is shared by the runs of one group;
   uniform   four or more runs with identical characteristics and no factor value: either the
             study has no contrast, or the table does not carry it;
+  hollow    a factor that is `not available` or `not applicable` on every row: it names a variable
+            but compares nothing, and it does not count as a factor for the uniform check;
   sentinels one column mixing `not available` and `not applicable`.
-Only cue, id_factor and uniform stop a review: each needs the study's methods to be settled, either
+Only cue, id_factor, hollow and uniform stop a review: each needs the study's methods to be settled, either
 by adding the variable or by stating why the study has none. Sentinels are a note.
 The script never fails.
 """
@@ -108,10 +110,14 @@ def problems(sdrf):
             if [v.lower() for v in vals] == names or SAMPLE_FACTOR.match(h):
                 out.append(("id_factor", f"{head[j]} has a different value on every row ({vals[0]}, {vals[1]}, ...): "
                             "a factor is shared by the runs of one group, a sample identifier is not a factor"))
+        if h.startswith("factor value[") and {v.lower() for v in vals} <= SENTINELS:
+            out.append(("hollow", f"{head[j]} is {vals[0]} on every row: a factor carries the compared groups; "
+                        "take the groups from the study, or remove the factor if the study has no such contrast"))
         used = {v.lower() for v in vals} & SENTINELS
         if len(used) > 1 and h not in SKIP:
             out.append(("sentinels", f"{head[j]} mixes not available and not applicable"))
-    has_factor = any(h.startswith("factor value[") for h in low)
+    has_factor = any(h.startswith("factor value[") and {r[j].strip().lower() for r in rows} - SENTINELS
+                     for j, h in enumerate(low))
     chars = [j for j, h in enumerate(low) if h.startswith("characteristics[")]
     if len(rows) >= MIN_RUNS and not has_factor and chars and len({tuple(r[j] for j in chars) for r in rows}) == 1:
         out.append(("uniform", f"{len(rows)} runs have identical characteristics and no factor value"))

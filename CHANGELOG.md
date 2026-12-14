@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- `bin/sdrf_design.py` flags a hollow factor, one that is `not available` or `not applicable` on every row, and blocks the review on it. Such a factor no longer satisfies the uniform check, which an agent could clear by adding one. 8 of 59 refined SDRFs in a paper-first pilot carried one.
 - `bin/sdrf_label.py` flags SILAC heavy or medium channels when no `Label:` modification is declared: the sdrf-pipelines conversion then assumes Arg10 or Arg6, which searches the wrong label in a Lys8 study. Channels that name their isotopes pass.
 - `bin/sdrf_label.py` flags a position written in `TA=` (`TA=Protein N-term`, `TA=Any N-term`, any case): the specification puts residues, or the Unimod site `N-term`/`C-term`, in `TA=` and the position in `PP=`. About 950 SDRFs this pipeline contributed to sdrf-annotated-datasets use the `TA=` form.
 - `conf/base.config` pins the runner image built from main with the agent shell limits and `pdftotext` (`sha256:3fbbf223`).
