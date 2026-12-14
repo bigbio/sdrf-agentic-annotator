@@ -193,7 +193,7 @@ def test_a_channel_term_written_as_a_modification_is_a_problem(tmp_path):
 @pytest.mark.parametrize("cell", [
     "NT=iTRAQ8plex;AC=UNIMOD:730;TA=K,N-term;MT=Fixed",          # converter reads N-term as the peptide N-terminus
     "NT=Acetyl;AC=UNIMOD:1;TA=N-term;PP=Protein N-term;MT=Variable",
-    "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable",       # no PP: converted to Acetyl (Protein N-term)
+    "NT=Acetyl;AC=UNIMOD:1;PP=Protein N-term;MT=Variable",       # read as Acetyl (Protein N-term) by OpenMS and MaxQuant
 ])
 def test_terminus_forms_the_converter_reads_correctly_are_fine(tmp_path, cell):
     assert sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")])) == []
@@ -202,3 +202,49 @@ def test_terminus_forms_the_converter_reads_correctly_are_fine(tmp_path, cell):
 def test_a_protein_terminus_in_both_ta_and_pp_is_a_problem(tmp_path):
     p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;PP=Protein N-term;MT=Variable", "a.raw")])
     assert len(sdrf_label.position_problems(p)) == 1
+
+
+LYS8 = "NT=Label:13C(6)15N(2);AC=UNIMOD:259;TA=K;MT=Variable"
+
+
+def test_a_silac_heavy_channel_without_a_label_modification_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", "SILAC light", CARB, "a.raw"), ("s2", "SILAC heavy", CARB, "a.raw")])
+    found = sdrf_label.position_problems(p)
+    assert len(found) == 1 and "Label:" in found[0] and "Arg10" in found[0]
+    assert "IMPORTANT" in sdrf_label.section(p)
+
+
+def test_a_silac_medium_channel_without_a_label_modification_is_a_problem(tmp_path):
+    p = sdrf(tmp_path, [("s1", "SILAC light", CARB, "a.raw"), ("s2", "SILAC medium", CARB, "a.raw")])
+    assert len(sdrf_label.position_problems(p)) == 1
+
+
+def test_a_silac_heavy_channel_with_its_label_modification_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", "SILAC light", LYS8, "a.raw"), ("s2", "SILAC heavy", LYS8, "a.raw")])
+    assert sdrf_label.position_problems(p) == []
+
+
+def test_a_silac_channel_that_names_its_isotopes_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", "SILAC light", CARB, "a.raw"), ("s2", "NT=SILAC heavy K:13C(6)15N(2);AC=PRIDE:0000617", CARB, "a.raw")])
+    assert sdrf_label.position_problems(p) == []
+
+
+def test_a_light_only_silac_file_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", "SILAC light", CARB, "a.raw")])
+    assert sdrf_label.position_problems(p) == []
+
+
+@pytest.mark.parametrize("cell, position", [
+    ("NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable", "PP=Protein N-term"),
+    ("NT=Acetyl;AC=UNIMOD:1;TA=Any N-term;MT=Variable", "PP=Any N-term"),
+    ("NT=Amidated;AC=UNIMOD:2;TA=protein C-term;MT=Variable", "PP=Protein C-term"),
+])
+def test_a_position_written_in_ta_is_a_problem(tmp_path, cell, position):
+    # the specification puts residues (or the Unimod site N-term/C-term) in TA= and the position in PP=
+    found = sdrf_label.position_problems(sdrf(tmp_path, [("s1", LF, cell, "a.raw")]))
+    assert len(found) == 1 and position in found[0] and "specification" in found[0]
+
+
+def test_the_unimod_site_with_a_protein_position_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=N-term;PP=Protein N-term;MT=Variable", "a.raw")])
+    assert sdrf_label.position_problems(p) == []

@@ -36,6 +36,10 @@ CLASSES = (
 NAMES = {"tmt": "TMT", "itraq": "iTRAQ", "silac": "SILAC", "dimethyl": "dimethyl"}
 DIMETHYL = re.compile(r"dimeth", re.I)
 REAGENT = re.compile(r"tmt|itraq", re.I)
+# a SILAC heavy or medium channel that does not name its isotopes (the converter then guesses them)
+# a position (Protein/Any N-/C-term) written in TA= instead of PP=
+TA_POSITION = re.compile(r"\b(protein|any) ([nc])-term", re.I)
+BARE_SILAC = re.compile(r"^(?:NT=)?\s*SILAC (heavy|medium)\s*(?:;|$)", re.I)
 LIMIT = 10
 
 
@@ -139,8 +143,10 @@ def problems(sdrf, record=None, params=None):
 def position_problems(sdrf):
     """Modification cells written in a way the search engines misread, one message each:
     a reagent (TMT and iTRAQ always, dimethyl in a labelled SDRF) on the protein N-terminus only, in TA= or PP=;
-    a protein terminus in both TA= and PP=; a channel term (AC=PRIDE:...) written as a modification.
-    TA=N-term and TA=Protein N-term without PP= are what the OpenMS conversion reads correctly, so they pass."""
+    a protein terminus in both TA= and PP=; a channel term (AC=PRIDE:...) written as a modification;
+    a SILAC heavy or medium channel without any Label: modification (the conversion then assumes Arg10/Arg6).
+    a position written in TA= (TA=Protein N-term, TA=Any N-term), which the specification puts in PP=.
+    TA= with residues or the Unimod site N-term/C-term, and the position in PP=, pass."""
     head, rows = _read(sdrf)
     li = [i for i, h in enumerate(head) if h == "comment[label]"]
     labelled = bool(li) and bool(rows) and not all(is_label_free(r[i]) for r in rows for i in li if i < len(r))
@@ -159,6 +165,17 @@ def position_problems(sdrf):
         elif pp and re.search(r"protein [nc]-term", ta, re.I):
             out.append(f"`{cell}`: the terminus is in both TA= and PP=, which converts to an unknown modification "
                        "name; keep TA= for amino acids (or N-term/C-term) and the position in PP=")
+        elif TA_POSITION.search(ta):
+            where, end = TA_POSITION.search(ta).groups()
+            out.append(f"`{cell}`: the position is written in TA=; the specification puts residues (or the Unimod site "
+                       f"N-term/C-term) in TA= and the position in PP=: write PP={where.capitalize()} {end.upper()}-term, "
+                       "with TA= only for a residue (one column per position)")
+    channels = {m.group(1).lower() for r in rows for i in li if i < len(r) for m in [BARE_SILAC.search(r[i])] if m}
+    if channels and not any(re.search(r"NT=Label:", r[i], re.I) for r in rows for i in mi if i < len(r)):
+        out.append(f"SILAC {' and '.join(sorted(channels))} channels are used, but no Label: modification is declared, so "
+                   "the conversion assumes Arg10 (heavy) and Arg6 (medium); declare each heavy or medium label as its own "
+                   "column, e.g. NT=Label:13C(6)15N(2);AC=UNIMOD:259;TA=K;MT=Variable for Lys8 or "
+                   "NT=Label:13C(6)15N(4);AC=UNIMOD:267;TA=R;MT=Variable for Arg10, as the methods state")
     return out
 
 
