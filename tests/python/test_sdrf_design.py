@@ -111,3 +111,26 @@ def test_a_cue_inside_one_group_of_a_column_is_encoded(tmp_path):
                                         ("resin", "b_elute.raw"), ("resin", "c_elute.raw"),
                                         ("resin", "d_enriched.raw"), ("resin", "e_enriched.raw")])]
     assert sdrf_design.problems(sdrf(tmp_path, rows)) == []
+
+
+def test_a_factor_that_is_not_available_on_every_row_is_hollow(tmp_path):
+    rows = [(f"s{i}", "Homo sapiens", "not available", "n", "1", f"r{i}.raw", "not available") for i in range(1, 7)]
+    found = sdrf_design.problems(sdrf(tmp_path, rows))
+    assert "hollow" in kinds(found)
+    assert "factor value[treatment]" in dict(found)["hollow"]
+
+
+def test_a_hollow_factor_does_not_hide_identical_rows(tmp_path):
+    rows = [(f"s{i}", "Homo sapiens", "not available", "n", "1", f"r{i}.raw", "not available") for i in range(1, 7)]
+    assert "uniform" in kinds(sdrf_design.problems(sdrf(tmp_path, rows)))
+
+
+def test_a_factor_with_some_unknown_rows_is_not_hollow(tmp_path):
+    rows = [(f"s{i}", "Homo sapiens", t, "n", "1", f"r{i}.raw", t)
+            for i, t in enumerate(["drug", "drug", "vehicle", "not available"])]
+    assert "hollow" not in kinds(sdrf_design.problems(sdrf(tmp_path, rows)))
+
+
+def test_a_hollow_factor_blocks_the_review(tmp_path):
+    rows = [(f"s{i}", "Homo sapiens", "x", "n", "1", f"r{i}.raw", "not applicable") for i in range(1, 3)]
+    assert "BLOCKER" in sdrf_design.section(sdrf(tmp_path, rows))
