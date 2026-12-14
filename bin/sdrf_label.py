@@ -114,6 +114,11 @@ def params_classes(files_json, fetch=fetch_url, limit=2):
     return found
 
 
+def residues(ta):
+    """The amino-acid sites of a TA= value, without the Unimod sites N-term/C-term or positions."""
+    return [t.strip() for t in ta.split(",") if t.strip() and not re.search(r"[nc]-?term", t, re.I)]
+
+
 def _read(sdrf):
     with open(sdrf, newline="", encoding="utf-8-sig", errors="replace") as fh:
         rows = list(csv.reader(fh, delimiter="\t"))
@@ -143,6 +148,7 @@ def problems(sdrf, record=None, params=None):
 def position_problems(sdrf):
     """Modification cells written in a way the search engines misread, one message each:
     a reagent (TMT and iTRAQ always, dimethyl in a labelled SDRF) on the protein N-terminus only, in TA= or PP=;
+    a reagent on residues with PP=Any N-term in one cell (read as N-term K, not lysines plus N-termini);
     a protein terminus in both TA= and PP=; a channel term (AC=PRIDE:...) written as a modification;
     a SILAC heavy or medium channel without any Label: modification (the conversion then assumes Arg10/Arg6).
     a position written in TA= (TA=Protein N-term, TA=Any N-term), which the specification puts in PP=.
@@ -162,6 +168,11 @@ def position_problems(sdrf):
                 REAGENT.search(name) or (labelled and DIMETHYL.search(name))):
             out.append(f"`{cell}`: {name} labels every peptide N-terminus after digestion, but this declares the "
                        "protein N-terminus only; declare PP=Any N-term (TA=K as its own column)")
+        elif pp == "any n-term" and residues(ta) and (REAGENT.search(name) or (labelled and DIMETHYL.search(name))):
+            out.append(f"`{cell}`: {name} labels every lysine and every peptide N-terminus, but TA={ta} with "
+                       f"PP=Any N-term declares {', '.join(residues(ta))} only at a peptide N-terminus (the conversion "
+                       "reads N-term K); declare the sites apart: TA=K in one column and PP=Any N-term without TA= in "
+                       "another, or TA=K,N-term")
         elif pp and re.search(r"protein [nc]-term", ta, re.I):
             out.append(f"`{cell}`: the terminus is in both TA= and PP=, which converts to an unknown modification "
                        "name; keep TA= for amino acids (or N-term/C-term) and the position in PP=")

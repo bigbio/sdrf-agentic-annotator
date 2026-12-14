@@ -134,3 +134,10 @@ def test_a_factor_with_some_unknown_rows_is_not_hollow(tmp_path):
 def test_a_hollow_factor_blocks_the_review(tmp_path):
     rows = [(f"s{i}", "Homo sapiens", "x", "n", "1", f"r{i}.raw", "not applicable") for i in range(1, 3)]
     assert "BLOCKER" in sdrf_design.section(sdrf(tmp_path, rows))
+
+
+def test_a_hollow_factor_with_both_sentinels_is_described_truthfully(tmp_path):
+    rows = [(f"s{i}", "Homo sapiens", "x", "n", "1", f"r{i}.raw", v)
+            for i, v in enumerate(["not available", "not applicable", "not available", "not applicable"])]
+    text = dict(sdrf_design.problems(sdrf(tmp_path, rows)))["hollow"]
+    assert "not available or not applicable on every row" in text

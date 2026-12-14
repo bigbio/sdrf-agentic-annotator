@@ -111,7 +111,7 @@ def problems(sdrf):
                 out.append(("id_factor", f"{head[j]} has a different value on every row ({vals[0]}, {vals[1]}, ...): "
                             "a factor is shared by the runs of one group, a sample identifier is not a factor"))
         if h.startswith("factor value[") and {v.lower() for v in vals} <= SENTINELS:
-            out.append(("hollow", f"{head[j]} is {vals[0]} on every row: a factor carries the compared groups; "
+            out.append(("hollow", f"{head[j]} is not available or not applicable on every row: a factor carries the compared groups; "
                         "take the groups from the study, or remove the factor if the study has no such contrast"))
         used = {v.lower() for v in vals} & SENTINELS
         if len(used) > 1 and h not in SKIP:
