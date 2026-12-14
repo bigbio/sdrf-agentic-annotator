@@ -234,8 +234,17 @@ def test_a_light_only_silac_file_is_fine(tmp_path):
     assert sdrf_label.position_problems(p) == []
 
 
-def test_a_protein_terminus_written_only_as_a_target_is_a_problem(tmp_path):
-    # OpenMS reads TA=Protein N-term, but the MaxQuant conversion drops it from the variable modifications
-    p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable", "a.raw")])
-    found = sdrf_label.position_problems(p)
-    assert len(found) == 1 and "PP=Protein N-term" in found[0] and "MaxQuant" in found[0]
+@pytest.mark.parametrize("cell, position", [
+    ("NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable", "PP=Protein N-term"),
+    ("NT=Acetyl;AC=UNIMOD:1;TA=Any N-term;MT=Variable", "PP=Any N-term"),
+    ("NT=Amidated;AC=UNIMOD:2;TA=protein C-term;MT=Variable", "PP=Protein C-term"),
+])
+def test_a_position_written_in_ta_is_a_problem(tmp_path, cell, position):
+    # the specification puts residues (or the Unimod site N-term/C-term) in TA= and the position in PP=
+    found = sdrf_label.position_problems(sdrf(tmp_path, [("s1", LF, cell, "a.raw")]))
+    assert len(found) == 1 and position in found[0] and "specification" in found[0]
+
+
+def test_the_unimod_site_with_a_protein_position_is_fine(tmp_path):
+    p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=N-term;PP=Protein N-term;MT=Variable", "a.raw")])
+    assert sdrf_label.position_problems(p) == []
