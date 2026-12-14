@@ -248,3 +248,42 @@ def test_a_position_written_in_ta_is_a_problem(tmp_path, cell, position):
 def test_the_unimod_site_with_a_protein_position_is_fine(tmp_path):
     p = sdrf(tmp_path, [("s1", LF, "NT=Acetyl;AC=UNIMOD:1;TA=N-term;PP=Protein N-term;MT=Variable", "a.raw")])
     assert sdrf_label.position_problems(p) == []
+
+
+DIMETHYL_CH = "NT=DIMETHYL0;AC=PRIDE:0000327"
+
+
+@pytest.mark.parametrize("cell,label", [
+    ("NT=Dimethyl;AC=UNIMOD:36;TA=K;PP=Any N-term;MT=Fixed", DIMETHYL_CH),
+    ("NT=TMT6plex;AC=UNIMOD:737;TA=K;PP=Any N-term;MT=Fixed", TMT),
+    ("NT=iTRAQ4plex;AC=UNIMOD:214;TA=K,Y;PP=Any N-term;MT=Fixed", TMT),
+])
+def test_a_reagent_on_lysine_only_at_the_peptide_n_terminus_is_a_problem(tmp_path, cell, label):
+    found = sdrf_label.position_problems(sdrf(tmp_path, [("s1", label, cell, "a.raw")]))
+    assert len(found) == 1
+    assert "every K" in found[0] and "PP=Any N-term" in found[0] and "TA=K" in found[0]
+
+
+@pytest.mark.parametrize("cell", [
+    "NT=iTRAQ8plex;AC=UNIMOD:730;TA=K,N-term;MT=Fixed",
+    "NT=TMT6plex;AC=UNIMOD:737;PP=Any N-term;MT=Fixed",
+    "NT=Gln->pyro-Glu;AC=UNIMOD:28;TA=Q;PP=Any N-term;MT=Variable",
+])
+def test_reagent_sites_listed_apart_and_pyro_glu_are_fine(tmp_path, cell):
+    assert sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")])) == []
+
+
+def test_dimethyl_on_lysine_at_the_n_terminus_of_a_label_free_study_is_not_a_reagent(tmp_path):
+    cell = "NT=Dimethyl;AC=UNIMOD:36;TA=K;PP=Any N-term;MT=Variable"
+    assert sdrf_label.position_problems(sdrf(tmp_path, [("s1", LF, cell, "a.raw")])) == []
+
+
+def test_dimethyl_on_lysine_at_the_n_terminus_of_a_tmt_study_is_a_ptm(tmp_path):
+    cell = "NT=Dimethyl;AC=UNIMOD:36;TA=K;PP=Any N-term;MT=Variable"
+    assert sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")])) == []
+
+
+def test_the_suggested_split_names_every_declared_residue(tmp_path):
+    cell = "NT=iTRAQ4plex;AC=UNIMOD:214;TA=K,Y;PP=Any N-term;MT=Fixed"
+    found = sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")]))
+    assert "TA=K,Y in one column" in found[0] and "TA=K,Y,N-term" in found[0]
