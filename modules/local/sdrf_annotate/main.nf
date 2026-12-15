@@ -13,7 +13,12 @@ agent SDRF_ANNOTATE {
         To read a PDF, run `pdftotext -layout <file>.pdf <file>.txt`; never write your own parser for a file
         format. Each shell command is stopped after 45 minutes (or 15 minutes of CPU time).
         Keep `evidence/`, `samples.tsv` and `technical.tsv` in the working directory: later tasks read them.
-        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
+        In Step 9, also run `sdrf-tools check` on the SDRF and fix every real issue it reports.
+        If it calls an accession hallucinated or not found, look the accession up yourself (UNIMOD in
+        https://www.unimod.org/obo/unimod.obo, other ontologies in OLS): a checker that cannot resolve an
+        accession is not evidence that the accession is wrong. Keep an accession that exists and names the
+        value, and record the check message and your lookup in the evidence manifest.
+        Never delete a correct accession to make the check pass.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt or raw files.
         """.stripIndent()
