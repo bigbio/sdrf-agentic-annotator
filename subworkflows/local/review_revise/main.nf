@@ -31,6 +31,7 @@ workflow REVIEW_REVISE {
             .filter { r -> readReview(r.review).verdict != 'PASS' }
             .map { r -> record(pxd: r.pxd, review: r.review) }
             .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, evidence: r.evidence) }, by: 'pxd')
+            .join(SCORE_SDRF.out.checks, by: 'pxd')
         REVISE_ROUND_1(ch_failed_1)
         ch_review_1 = REVISE_ROUND_1.out.review
         ch_revised = ch_revised.mix(REVISE_ROUND_1.out.revised.map { r -> revisedOutputs(r, 'revised') })
@@ -42,6 +43,7 @@ workflow REVIEW_REVISE {
                 .map { r -> record(pxd: r.pxd, review: r.review) }
                 .join(REVISE_ROUND_1.out.revised.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical) }, by: 'pxd')
                 .join(ch_evidence, by: 'pxd')
+                .join(REVISE_ROUND_1.out.checks, by: 'pxd')
             REVISE_ROUND_2(ch_failed_2)
             ch_review_2 = REVISE_ROUND_2.out.review
             ch_revised = ch_revised.mix(REVISE_ROUND_2.out.revised.map { r -> revisedOutputs(r, 'revised_2') })

@@ -27,7 +27,9 @@ agent SDRF_REVISE {
         review: Path,
         samples: Path?,
         technical: Path?,
-        evidence: Path?
+        evidence: Path?,
+        checks: Path?,
+        patterns: Path?
     )
 
     output:
@@ -45,6 +47,8 @@ agent SDRF_REVISE {
     """
     Revise the SDRF ${sdrf} for ${pxd}. Existing annotation: reannotate.
     The external review ${review} failed. Fix its findings. The evidence manifest is ${manifest}.
+    ${checks ? "The deterministic checks of that SDRF are in ${checks}. A finding marked `(pattern card: <id>)` has a worked example at `\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns/<id>.md`: read it before you fix that finding." : ''}
+    ${patterns && params.pattern_cards ? "${patterns} holds worked examples of the patterns that apply to this dataset; read it before you start. Its rows show structure only: never copy their values." : ''}
     Fix only what the findings name, then validate once. Do not run `sdrf-tools review-gate`, `pending`, `status` or `manifest-coverage`: the pipeline's next review is the gate.
     Every turn is a model request and every file you read is sent again with every later request: combine independent lookups into one shell command per turn, and read a file larger than 40 KB only in the parts you need (grep, sed -n).
     Do not ask questions.

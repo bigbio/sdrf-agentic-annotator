@@ -9,7 +9,7 @@ include { SCORE_SDRF } from '../score_sdrf'
 
 workflow REVISE_SDRF {
     take:
-    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence (all but the first four optional)
+    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence, checks, patterns (all but the first four optional)
 
     main:
     ch_revised = SDRF_REVISE(ch_failed)
@@ -18,4 +18,5 @@ workflow REVISE_SDRF {
     emit:
     revised = ch_revised // records: SDRF_REVISE output
     review = SCORE_SDRF.out.review // records: pxd, sdrf, manifest, coverage, review
+    checks = SCORE_SDRF.out.checks // records: pxd, checks, patterns of the revised SDRF
 }

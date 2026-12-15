@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Write an evidence sheet that the annotate agent starts from, without calling a model.
 
-usage: sdrf_sheet.py EVIDENCE_DIR PREFILL.json OUT_PREFIX [--ontology-dir DIR] [--corpus-index TSV]
+usage: sdrf_sheet.py EVIDENCE_DIR PREFILL.json OUT_PREFIX [--ontology-dir DIR] [--corpus-index TSV] [--cards DIR]
 
 Reads evidence/manuscript.txt, evidence/pride.json and evidence/files.json (written by `sdrf-tools fetch`)
 and <PXD>.prefill.json (bin/sdrf_prefill.py). Writes OUT_PREFIX.sheet.md for the agent and
 OUT_PREFIX.sheet.json for tests and measurement. Every value names its source: the sentence it was
 found in, the file names, or the corpus accession. A value found by a pattern is marked `confirm`.
+With --cards (the sdrf-skills pattern cards), the cards that match the record, the file names and the search
+settings follow the sheet (bin/sdrf_patterns.py), outside its character limit.
 """
 import re
 
@@ -557,7 +559,13 @@ def _render(sheet, excerpt_limit, terms_per_category, similar_rows):
 
 
 def render(sheet, limit=12000):
-    """The sheet as Markdown, at most `limit` characters: similar-SDRF rows go first, then the term tail, then the excerpt."""
+    """The sheet as Markdown, at most `limit` characters, then the pattern cards (capped by bin/sdrf_patterns.py)."""
+    text = _render_capped(sheet, limit)
+    return text + "\n" + sheet["patterns"] if sheet.get("patterns") else text
+
+
+def _render_capped(sheet, limit):
+    """At most `limit` characters: similar-SDRF rows go first, then the term tail, then the excerpt."""
     text = _render(sheet, 6000, 10**6, 3)
     for terms_per_category, similar_rows in ((10**6, 0), (5, 0)):
         if len(text) <= limit:
@@ -573,7 +581,7 @@ def _lower_values(items):
     return {str(i.get("value")).lower() for i in items or [] if i.get("value")}
 
 
-def build_sheet(evidence_dir, prefill_path, ontology_dir=None, corpus_index=None):
+def build_sheet(evidence_dir, prefill_path, ontology_dir=None, corpus_index=None, cards_dir=None):
     """All sections; a section that fails is left empty and named in `errors`."""
     import json
     from pathlib import Path
@@ -615,7 +623,18 @@ def build_sheet(evidence_dir, prefill_path, ontology_dir=None, corpus_index=None
     for cat in BIOLOGY:
         facts[cat] = {t["label"].lower() for t in sheet["terms"].get(cat) or []}
     sheet["similar"] = section("similar", lambda: similar_sdrfs(corpus_index, facts, None, exclude=sheet["accession"]), [])
+    if cards_dir:
+        mods = [{"field": "modification", "value": t["label"]} for t in (sheet["terms"].get("modification") or [])]
+        sheet["patterns"] = section("patterns", lambda: _patterns(cards_dir, ev, list(sheet["settings"]) + mods), None)
     return sheet
+
+
+def _patterns(cards_dir, ev, settings):
+    """The pattern cards that match the record, the deposited file names and the search settings (no SDRF yet)."""
+    import sdrf_patterns
+    cards, errors = sdrf_patterns.load_cards(cards_dir)
+    facts = sdrf_patterns.facts(record=ev / "pride.json", files=ev / "files.json", settings=settings)
+    return sdrf_patterns.render(*sdrf_patterns.select(cards, facts), errors)
 
 
 def main(argv):
@@ -628,9 +647,10 @@ def main(argv):
     ap.add_argument("out_prefix")
     ap.add_argument("--ontology-dir")
     ap.add_argument("--corpus-index")
+    ap.add_argument("--cards")
     a = ap.parse_args(argv)
     try:
-        sheet = build_sheet(a.evidence_dir, a.prefill, a.ontology_dir, a.corpus_index)
+        sheet = build_sheet(a.evidence_dir, a.prefill, a.ontology_dir, a.corpus_index, a.cards)
         text = render(sheet)
     except Exception as e:  # never fail the task: write what went wrong instead
         sheet = {"errors": {"sheet": f"{type(e).__name__}: {e}"[:300]}}

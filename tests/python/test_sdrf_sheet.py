@@ -405,3 +405,47 @@ def test_default_ontology_dir(tmp_path, monkeypatch):
 def test_tolerances_respectively():
     assert _settings("The mass tolerances were set to 10 ppm and 0.02 Da for precursor and fragment ions, respectively.") == {
         ("precursor_tolerance", "10 ppm"), ("fragment_tolerance", "0.02 Da")}
+
+
+# ---------------------------------------------------------------- pattern cards
+
+PATTERNS = "## Patterns that apply to this dataset"
+
+
+def _cards(tmp_path):
+    d = tmp_path / "cards"
+    d.mkdir()
+    (d / "tmt-channel-map.md").write_text(
+        "---\nid: tmt-channel-map\ntitle: One row per file and channel\ntriggers:\n  label: [TMT]\npriority: 1\n"
+        "source: PXD054559\n---\n## Correct\n\nrows\n\n## Common mistake\n\nx\n\n## Why\n\ny\n\n## Where to find the values\n\nz\n")
+    return d
+
+
+def test_sheet_includes_matching_cards(tmp_path):
+    ev, prefill = _evidence(tmp_path, PAPER)
+    rec = json.loads((ev / "pride.json").read_text())
+    (ev / "pride.json").write_text(json.dumps(dict(rec, quantificationMethods=[{"name": "TMT"}])))
+    sheet = sdrf_sheet.build_sheet(ev, prefill, cards_dir=_cards(tmp_path))
+    text = sdrf_sheet.render(sheet)
+    assert PATTERNS in text and "One row per file and channel (tmt-channel-map, from PXD054559)" in text
+    assert text.index("## 5. Similar SDRFs") < text.index(PATTERNS)
+
+
+def test_patterns_do_not_shrink_the_methods_excerpt():
+    plain = sdrf_sheet.render(_big_sheet(), limit=12000)
+    with_cards = sdrf_sheet.render(dict(_big_sheet(), patterns=f"{PATTERNS}\n\n" + "c" * 5000 + "\n"), limit=12000)
+    assert with_cards.startswith(plain) and with_cards.endswith("c" * 5000 + "\n")
+
+
+def test_sheet_without_cards_dir_has_no_patterns(tmp_path):
+    ev, prefill = _evidence(tmp_path, PAPER)
+    sheet = sdrf_sheet.build_sheet(ev, prefill)
+    assert "patterns" not in sheet and PATTERNS not in sdrf_sheet.render(sheet)
+
+
+def test_cli_cards_option(tmp_path):
+    ev, prefill = _evidence(tmp_path, PAPER)
+    out = tmp_path / "PXD000001"
+    subprocess.run([sys.executable, str(BIN / "sdrf_sheet.py"), str(ev), str(prefill), str(out),
+                    "--cards", str(_cards(tmp_path))], check=True)
+    assert PATTERNS in (tmp_path / "PXD000001.sheet.md").read_text()
