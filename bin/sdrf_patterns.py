@@ -9,7 +9,8 @@ common SDRF pattern: YAML front matter (id, title, triggers, check, priority, so
 applies when any of its triggers matches a fact of the dataset:
   label         the label classes (tmt, itraq, silac, dimethyl) of the SDRF's labels and modifications and of
                 the record's quantification methods
-  modification  a prefix of a modification name (NT=) in the SDRF or in the sheet's search settings
+  modification  a prefix of a modification name: NT= in the SDRF, the record's identified PTMs, or the
+                sheet's search settings and modification term matches
   columns       a prefix of an SDRF column name
   file_words    a regular expression found in a run file name (SDRF data files or files.json)
   record_words  a regular expression found in the record's title, description, protocols or methods
@@ -67,7 +68,8 @@ def _read_json(value):
 def _label_classes(values):
     out = set()
     for v in values:
-        cls = sdrf_sheet.label_class(v.strip())
+        nt = re.search(r"(?:^|;)\s*NT=([^;]+)", v)
+        cls = sdrf_sheet.label_class((nt.group(1) if nt else v).strip())
         if cls in ("tmt", "itraq", "silac", "dimethyl"):
             out.add(cls)
     return out
@@ -98,6 +100,8 @@ def facts(sdrf=None, record=None, files=None, settings=None):
         out["label"] |= sdrf_label.record_classes(rec)
         methods = [str(q.get("name", "")) for q in rec.get("quantificationMethods") or [] if isinstance(q, dict)]
         out["record_text"] = " ".join([str(rec.get(k) or "") for k in RECORD_FIELDS] + methods)
+        ptms = rec.get("identifiedPTMStrings") or []
+        out["modification"] |= {str(p.get("name", "") if isinstance(p, dict) else p).strip().lower() for p in ptms} - {""}
     listing = _read_json(files)
     if isinstance(listing, dict):
         out["file_names"] |= {str(f.get("fileName") if isinstance(f, dict) else f) for f in listing.get("files") or []}
@@ -189,10 +193,11 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         if not Path(a.cards).is_dir():
-            raise FileNotFoundError(f"no cards directory at {a.cards}")
-        cards, errors = load_cards(a.cards)
-        chosen, left = select(cards, facts(a.sdrf, a.record, a.files, a.settings), a.max_cards, a.max_chars)
-        text = render(chosen, left, errors)
+            text = f"{HEADING}\n\nNo pattern cards apply (no cards directory in this image).\n"
+        else:
+            cards, errors = load_cards(a.cards)
+            chosen, left = select(cards, facts(a.sdrf, a.record, a.files, a.settings), a.max_cards, a.max_chars)
+            text = render(chosen, left, errors)
     except Exception as e:  # noqa: BLE001 - never fail the task: write what went wrong instead
         text = f"{HEADING}\n\n- the pattern cards could not be matched: {type(e).__name__}: {e}"[:600] + "\n"
     Path(a.out).write_text(text, encoding="utf-8")

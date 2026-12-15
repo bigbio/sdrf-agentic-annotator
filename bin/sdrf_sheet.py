@@ -624,7 +624,8 @@ def build_sheet(evidence_dir, prefill_path, ontology_dir=None, corpus_index=None
         facts[cat] = {t["label"].lower() for t in sheet["terms"].get(cat) or []}
     sheet["similar"] = section("similar", lambda: similar_sdrfs(corpus_index, facts, None, exclude=sheet["accession"]), [])
     if cards_dir:
-        sheet["patterns"] = section("patterns", lambda: _patterns(cards_dir, ev, sheet["settings"]), None)
+        mods = [{"field": "modification", "value": t["label"]} for t in (sheet["terms"].get("modification") or [])]
+        sheet["patterns"] = section("patterns", lambda: _patterns(cards_dir, ev, list(sheet["settings"]) + mods), None)
     return sheet
 
 

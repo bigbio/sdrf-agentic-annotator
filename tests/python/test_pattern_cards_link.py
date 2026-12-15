@@ -68,3 +68,11 @@ def test_card_ids_appear_in_the_checks(tmp_path):
     card = next(c for c in cards() if c["id"] == "reagent-sites")
     text = sdrf_label.section(block(card, "## Common mistake", tmp_path), cards=sdrf_patterns.check_map(cards()))
     assert "(pattern card: reagent-sites)" in text
+
+
+def test_each_check_id_is_linked_by_one_card():
+    seen = {}
+    for c in cards():
+        for cid in linked(c):
+            assert cid not in seen, f"{cid} is linked by {seen[cid]} and {c['id']}"
+            seen[cid] = c["id"]

@@ -151,3 +151,29 @@ def test_check_map(tmp_path):
     card(tmp_path / "cards", "fv", {"columns": ["factor value["]}, check=["design.hollow", "design.uniform"])
     cards, _ = sdrf_patterns.load_cards(tmp_path / "cards")
     assert sdrf_patterns.check_map(cards) == {"label.bare-silac": "silac", "design.hollow": "fv", "design.uniform": "fv"}
+
+
+def test_label_trigger_matches_nt_labels(tmp_path):
+    (tmp_path / "cards").mkdir()
+    card(tmp_path / "cards", "silac", {"label": ["SILAC"]})
+    card(tmp_path / "cards", "tmt", {"label": ["TMT"]})
+    f = sdrf(tmp_path, [("s1", "NT=SILAC light;AC=PRIDE:0000326", "x", "a.raw"),
+                        ("s2", "NT=SILAC heavy;AC=PRIDE:0000325", "x", "a.raw"),
+                        ("s3", "NT=TMT126;AC=PRIDE:0000516", "x", "b.raw")])
+    facts = sdrf_patterns.facts(sdrf=f)
+    assert facts["label"] == {"silac", "tmt"}
+
+
+def test_modification_from_record_ptms(tmp_path):
+    (tmp_path / "cards").mkdir()
+    card(tmp_path / "cards", "ac", {"modification": ["Acetyl"]})
+    rec = tmp_path / "pride.json"
+    rec.write_text(json.dumps({"identifiedPTMStrings": [{"name": "acetylated residue"}, "Acetyl"]}))
+    assert sdrf_patterns.matches(loaded(tmp_path)["ac"], sdrf_patterns.facts(record=rec))
+
+
+def test_cli_missing_cards_dir_says_no_cards(tmp_path):
+    out = tmp_path / "patterns.md"
+    sdrf_patterns.main(["--cards", str(tmp_path / "nope"), "--out", str(out)])
+    assert "No pattern cards apply (no cards directory" in out.read_text()
+    assert "could not be matched" not in out.read_text()
