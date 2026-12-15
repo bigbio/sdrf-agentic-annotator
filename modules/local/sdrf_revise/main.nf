@@ -14,7 +14,12 @@ agent SDRF_REVISE {
         this is not offline mode.
         The input files are read-only links. Copy `samples.tsv` and `technical.tsv` to `revised/` and fix
         them there; if they are missing, write them from the SDRF first.
-        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
+        In Step 9, also run `sdrf-tools check` on the SDRF and fix every real issue it reports.
+        If it calls an accession hallucinated or not found, look the accession up yourself (UNIMOD in
+        https://www.unimod.org/obo/unimod.obo, other ontologies in OLS): a checker that cannot resolve an
+        accession is not evidence that the accession is wrong. Keep an accession that exists and names the
+        value, and record the check message and your lookup in the evidence manifest.
+        Never delete a correct accession to make the check pass.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt or raw files.
         """.stripIndent()
