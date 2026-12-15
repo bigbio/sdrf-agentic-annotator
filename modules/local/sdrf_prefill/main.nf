@@ -13,7 +13,8 @@ these facts instead of looking them up again. If the lookup fails three times, t
 `error` and the agent gathers the record itself. Disable with --prefill false.
 bin/sdrf_sheet.py then writes <pxd>.sheet.md, the evidence sheet the annotate agent starts from: the methods of
 the manuscript, ontology term matches (ontology_dir, corpus_index), search settings found by pattern, the design
-read from the run file names and similar SDRFs of the corpus. It calls no model and never fails the task.
+read from the run file names, similar SDRFs of the corpus and, with --pattern_cards, the sdrf-skills pattern
+cards that match the record and the file names. It calls no model and never fails the task.
 ----------------------------------------------------------------------------------------
  */
 
@@ -74,7 +75,7 @@ process SDRF_PREFILL {
         cp -r evidence/. prefetched/
         sdrf-tools curated ${pxd} > prefetched/curated.txt 2>&1 || true
         sdrf-tools schema-check --print-schema evidence-manifest > prefetched/evidence-manifest.schema.json 2>/dev/null || rm -f prefetched/evidence-manifest.schema.json
-        sdrf_sheet.py evidence ${pxd}.prefill.json ${pxd} ${ontology_dir ? "--ontology-dir ${ontology_dir}" : ''} ${corpus_index ? "--corpus-index ${corpus_index}" : ''} > sheet.log 2>&1 \\
+        sdrf_sheet.py evidence ${pxd}.prefill.json ${pxd} ${ontology_dir ? "--ontology-dir ${ontology_dir}" : ''} ${corpus_index ? "--corpus-index ${corpus_index}" : ''} ${params.pattern_cards ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''} > sheet.log 2>&1 \\
             || printf '# Evidence sheet for %s\\n\\n## Not available\\n- the sheet could not be built: gather the evidence yourself\\n' ${pxd} > ${pxd}.sheet.md
     else
         cat fetch.log >&2
