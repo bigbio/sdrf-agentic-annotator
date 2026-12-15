@@ -69,6 +69,33 @@ jobs:
           nextflow secrets set LLM_KEY dummy
           nf-core pipelines lint --dir .
 
+  pytest:
+    name: Python tests
+    # bin/ helpers, and the pattern cards of the sdrf-skills commit the runner image pins against the checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check out the pinned sdrf-skills bundle
+        run: |
+          SHA=$(sed -n 's/^ARG SDRF_SKILLS_IMAGE=.*:sha-\([0-9a-f]*\)$/\1/p' docker/Dockerfile)
+          test -n "$SHA"
+          git clone --quiet --filter=blob:none https://github.com/bigbio/sdrf-skills.git sdrf-skills
+          git -C sdrf-skills checkout --quiet "$SHA"
+      - name: Install
+        run: pip install pytest pyyaml requests "sdrf-pipelines>=2.0.0"
+      - name: Run pytest
+        env:
+          PATTERN_CARDS_DIR: sdrf-skills/skills/sdrf-annotate/references/patterns
+          PYTHONPATH: bin:sdrf-skills
+        run: |
+          test -d "$PATTERN_CARDS_DIR" || echo "::warning::the pinned sdrf-skills commit has no pattern cards; the card tests are skipped"
+          python -m pytest -q tests/python
+
   unit:
     name: Unit tests
     # Samplesheet parsing and the summary and refine-gate channel logic.
