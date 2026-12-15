@@ -35,6 +35,14 @@ MIN_CUE = 3
 LIMIT = 8
 
 
+def check_id(kind):
+    """The stable id of a finding kind, as pattern cards name it: design.<kind, hyphenated>."""
+    return "design." + kind.replace("_", "-").replace(" ", "-")
+
+
+CHECK_IDS = frozenset(check_id(k) for k in ("cue", "id_factor", "hollow", "sentinels", "uniform"))
+
+
 def read(sdrf):
     with open(sdrf, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f, delimiter="\t"))

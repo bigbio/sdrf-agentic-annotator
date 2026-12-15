@@ -1,0 +1,54 @@
+"""Every check finding has a stable id, `<module>.<kind>`, that pattern cards can name."""
+import pytest
+
+import sdrf_channel
+import sdrf_design
+import sdrf_label
+
+HEAD = "source name\tcomment[label]\tcomment[modification parameters]\tcomment[data file]\n"
+TMT = "NT=TMT126;AC=MS:1002616"
+SILAC_HEAVY = "SILAC heavy"
+OX = "NT=Oxidation;AC=UNIMOD:35;TA=M;MT=Variable"
+
+CASES = {
+    "label.channel-term": [("s1", TMT, "NT=TMT126;AC=PRIDE:0000516", "a.raw")],
+    "label.reagent-protein-nterm": [("s1", TMT, "NT=TMT6plex;AC=UNIMOD:737;PP=Protein N-term;MT=Fixed", "a.raw")],
+    "label.reagent-position": [("s1", TMT, "NT=TMT6plex;AC=UNIMOD:737;TA=K;PP=Any N-term;MT=Fixed", "a.raw")],
+    "label.terminus-both": [("s1", TMT, "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;PP=Protein N-term;MT=Variable", "a.raw")],
+    "label.terminus-in-ta": [("s1", TMT, "NT=Acetyl;AC=UNIMOD:1;TA=Protein N-term;MT=Variable", "a.raw")],
+    "label.bare-silac": [("s1", "SILAC light", OX, "a.raw"), ("s2", SILAC_HEAVY, OX, "a.raw")],
+}
+
+
+def sdrf(tmp_path, rows, head=HEAD):
+    p = tmp_path / "PXD1.sdrf.tsv"
+    p.write_text(head + "".join("\t".join(r) + "\n" for r in rows))
+    return p
+
+
+@pytest.mark.parametrize("expected", sorted(CASES))
+def test_position_finding_has_its_id(tmp_path, expected):
+    f = sdrf(tmp_path, CASES[expected])
+    assert [i for i, _ in sdrf_label.position_findings(f)] == [expected]
+
+
+@pytest.mark.parametrize("expected", sorted(CASES))
+def test_position_problems_is_the_text_of_the_findings(tmp_path, expected):
+    f = sdrf(tmp_path, CASES[expected])
+    assert sdrf_label.position_problems(f) == [t for _, t in sdrf_label.position_findings(f)]
+
+
+def test_label_ids_are_listed():
+    assert set(CASES) | {"label.label-free-but-labelled"} == set(sdrf_label.CHECK_IDS)
+
+
+def test_check_id_rule():
+    assert sdrf_design.check_id("id_factor") == "design.id-factor"
+    assert sdrf_channel.check_id("one channel") == "channel.one-channel"
+    assert sdrf_channel.check_id("duplicate modification") == "channel.duplicate-modification"
+
+
+def test_design_and_channel_ids_are_listed():
+    assert {sdrf_design.check_id(k) for k in ("cue", "id_factor", "hollow", "sentinels", "uniform")} == set(sdrf_design.CHECK_IDS)
+    assert {sdrf_channel.check_id(k) for k in ("file name", "one channel", "same sample", "duplicate modification")} \
+        == set(sdrf_channel.CHECK_IDS)

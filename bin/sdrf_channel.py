@@ -22,6 +22,14 @@ WORD = re.compile(r"(?<![a-z])(light|medium|heavy)(?![a-z])")
 KINDS = (("SILAC", re.compile(r"silac", re.I)), ("TMT", re.compile(r"tmt", re.I)), ("iTRAQ", re.compile(r"itraq", re.I)))
 
 
+def check_id(kind):
+    """The stable id of a finding kind, as pattern cards name it: channel.<kind, hyphenated>."""
+    return "channel." + kind.replace("_", "-").replace(" ", "-")
+
+
+CHECK_IDS = frozenset(check_id(k) for k in ("file name", "one channel", "same sample", "duplicate modification"))
+
+
 def _read(sdrf):
     with open(sdrf, newline="", encoding="utf-8-sig", errors="replace") as fh:
         rows = list(csv.reader(fh, delimiter="\t"))
