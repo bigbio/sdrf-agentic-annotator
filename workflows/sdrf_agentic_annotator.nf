@@ -10,6 +10,7 @@ include { SDRF_STAMP } from '../modules/local/sdrf_stamp'
 include { SDRF_FETCH_BASELINE } from '../modules/local/sdrf_fetch_baseline'
 include { SDRF_FREEZE_BASELINE } from '../modules/local/sdrf_freeze_baseline'
 include { SDRF_REFINE } from '../modules/local/sdrf_refine'
+include { SDRF_PATTERNS } from '../modules/local/sdrf_patterns'
 include { SCORE_SDRF as SCORE_BASELINE } from '../subworkflows/local/score_sdrf'
 include { REVIEW_REVISE } from '../subworkflows/local/review_revise'
 include { SUMMARISE_REVIEWS } from '../subworkflows/local/summarise_reviews'
@@ -52,7 +53,11 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_fetched = SDRF_FETCH_BASELINE(ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd })
         // The baseline that is scored and published, and a separate copy for the refine agent
         ch_frozen = SDRF_FREEZE_BASELINE(ch_has_ref.mix(ch_fetched))
-        ch_sdrf = SDRF_REFINE(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) })
+        // The sdrf-skills pattern cards that match the baseline and the PRIDE record (--pattern_cards)
+        ch_refine_in = isTrue(params.pattern_cards)
+            ? ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) }.join(SDRF_PATTERNS(ch_frozen.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }), by: 'pxd')
+            : ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline, patterns: null) }
+        ch_sdrf = SDRF_REFINE(ch_refine_in)
 
         // Refine mode revises the refined SDRF at most once
         REVIEW_REVISE(ch_sdrf, Math.min(max_rounds, 1))
