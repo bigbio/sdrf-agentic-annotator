@@ -18,10 +18,11 @@ workflow SCORE_SDRF {
 
     // The reviewer gets the original request and the hand-off files, never the producer report
     ch_review = SDRF_REVIEW(
-        ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, validation: r.validation, evidence: r.evidence) }.join(ch_coverage, by: 'pxd')
+        ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, validation: r.validation, evidence: r.evidence) }.join(ch_coverage.map { r -> record(pxd: r.pxd, coverage: r.coverage, checks: r.checks) }, by: 'pxd')
     )
 
     emit:
     review = ch_review // records: pxd, sdrf, manifest, coverage, review
     coverage = ch_coverage.map { r -> record(pxd: r.pxd, coverage: r.coverage) } // records: pxd, coverage
+    checks = ch_coverage.map { r -> record(pxd: r.pxd, checks: r.checks, patterns: r.patterns) } // records: pxd, checks, patterns (for revise)
 }

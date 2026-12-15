@@ -199,9 +199,15 @@ def position_findings(sdrf):
     return out
 
 
-def section(sdrf, record=None, params=None):
+def card_note(check_id, cards):
+    """' (pattern card: <id>)' when a pattern card explains this finding, else ''."""
+    return f" (pattern card: {cards[check_id]})" if cards and check_id in cards else ""
+
+
+def section(sdrf, record=None, params=None, cards=None):
+    """The labelling section of the checks; `cards` maps check ids to pattern card ids (sdrf_patterns.check_map)."""
     found = problems(sdrf, record, params)
-    misplaced = position_problems(sdrf)
+    misplaced = [text + card_note(cid, cards) for cid, text in position_findings(sdrf)]
     out = ["## Labelling (sdrf_label.py)", ""]
     if not found and not misplaced:
         out.append("The label column is consistent with the modifications, the record's quantification method and the search parameters that were read.")
@@ -218,7 +224,8 @@ def section(sdrf, record=None, params=None):
         "the labelling was not applied to these runs, and say so with the evidence.",
         "",
     ]
-    out += [f"- {kind}: {text}" for kind, text in found[:LIMIT]]
+    note = card_note("label.label-free-but-labelled", cards)
+    out += [f"- {kind}: {text}{note}" for kind, text in found[:LIMIT]]
     return "\n".join(out) + "\n"
 
 

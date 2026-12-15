@@ -27,6 +27,12 @@ def check_id(kind):
     return "channel." + kind.replace("_", "-").replace(" ", "-")
 
 
+def card_note(kind, cards):
+    """' (pattern card: <id>)' when a pattern card explains this kind of finding, else ''."""
+    cid = check_id(kind)
+    return f" (pattern card: {cards[cid]})" if cards and cid in cards else ""
+
+
 CHECK_IDS = frozenset(check_id(k) for k in ("file name", "one channel", "same sample", "duplicate modification"))
 
 
@@ -99,7 +105,8 @@ def problems(sdrf):
     return out
 
 
-def section(sdrf):
+def section(sdrf, cards=None):
+    """The channel section of the checks; `cards` maps check ids to pattern card ids (sdrf_patterns.check_map)."""
     found = problems(sdrf)
     out = ["## Channels (sdrf_channel.py)", ""]
     if not found:
@@ -115,7 +122,7 @@ def section(sdrf):
         out[2] = ("CHECK: the channels of these files are written as separate samples that nothing tells apart. Read the "
                   "methods: a pulse design shares one source name per file, a mix of different samples needs a "
                   "characteristic that differs.")
-    out += [f"- {kind}: {text}" for kind, text in found]
+    out += [f"- {kind}: {text}{card_note(kind, cards)}" for kind, text in found]
     return "\n".join(out) + "\n"
 
 
