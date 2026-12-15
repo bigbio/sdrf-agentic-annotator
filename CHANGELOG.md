@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- `bin/sdrf_channel.py` flags channels of one file that share both source name and assay name, and tells the agent to give each channel its own assay name (`<run>-light`, `<run>-heavy`). A pulse design keeps one source name per file, but parse_sdrf rejects a repeated source name + assay name pair. 23 SDRFs on sdrf-annotated-datasets main have such pairs; two refined pulse-SILAC SDRFs in a recent pilot were rejected on it. The same-sample advice now names the assay name rule too.
+
 - `bin/sdrf_label.py` flags a labelling reagent (TMT, iTRAQ, or dimethyl when the label column has dimethyl channels) declared on residues with `PP=Any N-term` in one cell, e.g. `NT=Dimethyl;TA=K;PP=Any N-term`: both conversions read it as lysine at a peptide N-terminus only (OpenMS `Dimethyl (N-term K)`), so labelled lysines inside peptides are not searched. `TA=K,N-term`, or `TA=K` and `PP=Any N-term` in separate columns, pass. The hollow-factor message now reads `not available or not applicable on every row`.
 - `bin/sdrf_design.py` flags a hollow factor, one that is `not available` or `not applicable` on every row, and blocks the review on it. Such a factor no longer satisfies the uniform check, which an agent could clear by adding one. 8 of 59 refined SDRFs in a paper-first pilot carried one.
 - `bin/sdrf_label.py` flags SILAC heavy or medium channels when no `Label:` modification is declared: the sdrf-pipelines conversion then assumes Arg10 or Arg6, which searches the wrong label in a Lys8 study. Channels that name their isotopes pass.
