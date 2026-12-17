@@ -9,7 +9,7 @@ include { SCORE_SDRF } from '../score_sdrf'
 
 workflow REVISE_SDRF {
     take:
-    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence (all but the first four optional)
+    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence, trigger_reason (last four optional)
 
     main:
     ch_revised = SDRF_REVISE(ch_failed)
