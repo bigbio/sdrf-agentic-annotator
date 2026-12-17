@@ -48,13 +48,53 @@
                 },
                 "annotate_model": {
                     "type": "string",
-                    "description": "Model of the annotate, revise and refine agents, as `<provider>/<model>` (default: `model`).",
+                    "description": "Model of the Stage-1 annotate and refine agents, as `<provider>/<model>` (default: `model`).",
                     "fa_icon": "fas fa-brain"
                 },
                 "review_model": {
                     "type": "string",
-                    "description": "Model of the review agent, as `<provider>/<model>` (default: `model`).",
+                    "description": "Model of the Stage-2 review agent, as `<provider>/<model>` (default: `model`).",
                     "fa_icon": "fas fa-brain"
+                },
+                "escalate_model": {
+                    "type": "string",
+                    "description": "Model of the Stage-3 Round 1 revise/escalation agent, as `<provider>/<model>` (default: `annotate_model` or `model`).",
+                    "fa_icon": "fas fa-level-up-alt"
+                },
+                "escalate_2_model": {
+                    "type": "string",
+                    "description": "Model of the Stage-3 Round 2 fallback revise/escalation agent when `max_revise` is 2, as `<provider>/<model>` (default: `escalate_model`).",
+                    "fa_icon": "fas fa-level-up-alt"
+                },
+                "annotate_effort": {
+                    "type": "string",
+                    "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                    "description": "Reasoning/thinking effort level (`defaultThinkingLevel`) for Stage-1 annotate and refine agents.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "review_effort": {
+                    "type": "string",
+                    "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                    "description": "Reasoning/thinking effort level (`defaultThinkingLevel`) for Stage-2 review agents.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "escalate_effort": {
+                    "type": "string",
+                    "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                    "description": "Reasoning/thinking effort level (`defaultThinkingLevel`) for Stage-3 Round 1 revise/escalation agents.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "escalate_2_effort": {
+                    "type": "string",
+                    "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                    "description": "Reasoning/thinking effort level (`defaultThinkingLevel`) for Stage-3 Round 2 fallback revise/escalation agents.",
+                    "fa_icon": "fas fa-sliders-h"
+                },
+                "require_cross_family_review": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Abort initialisation when `review_model` belongs to the same model family as `annotate_model` or `escalate_model` (prevents same-family self-review blind spots).",
+                    "fa_icon": "fas fa-shield-alt"
                 },
                 "api_provider": {
                     "type": "string",
@@ -140,6 +180,20 @@
                     "default": 0.0,
                     "description": "Flag PASSes with confidence below this threshold (0..1), or without a confidence, as LOW_CONF. 0.0 = no gating.",
                     "fa_icon": "fas fa-tachometer-alt"
+                },
+                "escalate_below_confidence": {
+                    "type": "number",
+                    "default": 0.0,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                    "description": "Route a Stage-1 PASS to Stage-3 escalation/revise when reviewer confidence is below this threshold (0..1), or missing. 0.0 = disabled.",
+                    "fa_icon": "fas fa-route"
+                },
+                "escalate_on_uncertainty": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Route a Stage-1 PASS to Stage-3 escalation/revise when `<pxd>.evidence.json` contains a non-empty `uncertainties` list.",
+                    "fa_icon": "fas fa-question-circle"
                 },
                 "exit_on_review_fail": {
                     "type": "boolean",

@@ -49,7 +49,8 @@ agent SDRF_REVIEW {
     `not available` for a mass tolerance that no source states is correct, not a finding, even though convert-openms then cannot read it; a tolerance value that no source states is an important finding.
     Every turn is a call to a shared, saturated model, so keep turns few: combine independent lookups (greps, jq queries, file reads, ontology lookups) into one shell command per turn, and read only the parts of large files that a check needs.
     Write the report to ${pxd}.review.json. Add `confidence` (0 to 1). Copy the precheck into
-    `coverage` unless it has an `error`.
+    `coverage` unless it has an `error`. Before finishing, verify `${pxd}.review.json` parses as valid
+    JSON with `python3 -m json.tool ${pxd}.review.json > /dev/null` and fix any syntax error.
     Do not ask questions.
     """
 }
