@@ -33,6 +33,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     ch_samplesheet // records: pxd, ref_sdrf (refine mode, optional), ref_dir (review-existing mode)
 
     main:
+    ch_escalation_summary = channel.empty()
     ch_annotated = channel.empty()
     ch_reviewed = channel.empty()
     ch_revised = channel.empty()
@@ -84,6 +85,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         REVIEW_REVISE(ch_sdrf, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary
+        ch_escalation_summary = SUMMARISE_REVIEWS.out.escalation_summary
         ch_reviewed = REVIEW_REVISE.out.reviewed
         ch_revised = REVIEW_REVISE.out.revised
         ch_revised_review = REVIEW_REVISE.out.revised_review
@@ -109,6 +111,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         REVIEW_REVISE(ch_sdrf, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary
+        ch_escalation_summary = SUMMARISE_REVIEWS.out.escalation_summary
         ch_annotated = ch_sdrf
         ch_reviewed = REVIEW_REVISE.out.reviewed
         ch_revised = REVIEW_REVISE.out.revised
@@ -126,6 +129,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
 
     emit:
     summary = ch_summary // path: summary.tsv, or refine_summary.tsv in refine mode
+    escalation_summary = ch_escalation_summary // path: escalation_summary.tsv in annotate / review-existing modes
     annotated = ch_annotated
     reviewed = ch_reviewed
     revised = ch_revised

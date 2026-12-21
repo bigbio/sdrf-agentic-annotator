@@ -223,11 +223,25 @@ annotated corpus (`assets/corpus_index.tsv.gz`, rebuilt with `bin/build_corpus_i
 `<name>.tsv` with `accession`, `label`, `ontology`); without it the sheet uses the sdrf-pipelines caches of the
 runner image (`/opt/cache/sdrf-pipelines/ontologies`). The annotate agent starts from the sheet; the review agent does not see it.
 
-### A model per step
+### Tiered models, reasoning effort and cross-family escalation
 
-`--annotate_model` sets the model of the annotate, revise and refine agents, and `--review_model` the model of the
-review agent; both default to `--model`. A model that is saturated then slows only its own step, and the reviewer can
-be a different model from the annotator. With a gateway, list every model you use in the `models.json` provider.
+Each stage can run a distinct model and thinking effort (`.pi/settings.json` `defaultThinkingLevel`):
+
+- **Stage 1 (Producer — annotate / refine)**: `--annotate_model` (default: `--model`) and `--annotate_effort`
+- **Stage 2 (Orthogonal Reviewer — initial and post-escalation review)**: `--review_model` (default: `--model`) and `--review_effort`
+- **Stage 3 (Escalation Reviser)**: `--escalate_model` (default: `--annotate_model` or `--model`) and `--escalate_effort` for Round 1, plus `--escalate_2_model` / `--escalate_2_effort` for Round 2 when `--max_revise 2` is enabled and Round 1 still fails review.
+
+With a gateway, list every model you use in the `models.json` provider. Set `--require_cross_family_review` to abort initialisation if `--review_model` belongs to the same model family as `--annotate_model` or `--escalate_model` (preventing same-family self-review blind spots).
+
+By default only `FAIL` reviews enter `SDRF_REVISE`. To also escalate uncertain Stage-1 `PASS` outputs to `--escalate_model`:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `--escalate_below_confidence` | `0.0` | Route a Stage-1 `PASS` to `SDRF_REVISE` when reviewer `confidence` is below this threshold (`0..1`, or missing). `0.0` = disabled. |
+| `--escalate_on_uncertainty` | `false` | Route a Stage-1 `PASS` to `SDRF_REVISE` when `<pxd>.evidence.json` contains a non-empty `uncertainties` array. |
+| `--require_cross_family_review` | `false` | Error at startup when `--review_model` shares a model family with `--annotate_model` or `--escalate_model`. |
+
+When an already-passing Stage-1 SDRF is escalated for `low_conf` or `uncertainties`, a monotonic regression guard compares the re-reviewed Stage-3 output against Stage 1 and automatically falls back to the Stage-1 `PASS` (`fallback_initial` in `escalation_summary.tsv`) if the escalated revision fails review or regresses coverage or confidence. Honest resets of unverified guesses to `not available` are never penalised.
 
 ### Revise rounds and parallelism
 
