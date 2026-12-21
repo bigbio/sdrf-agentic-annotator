@@ -28,6 +28,7 @@ agent SDRF_REVISE {
         samples: Path?,
         technical: Path?,
         evidence: Path?,
+        trigger_reason: String?,
         checks: Path?,
         patterns: Path?
     )
@@ -44,12 +45,16 @@ agent SDRF_REVISE {
     )
 
     prompt:
+    def isFailTrigger = !trigger_reason || trigger_reason.contains('fail')
     """
     Revise the SDRF ${sdrf} for ${pxd}. Existing annotation: reannotate.
-    The external review ${review} failed. Fix its findings. The evidence manifest is ${manifest}.
+    ${isFailTrigger
+        ? "The external review ${review} failed. Fix its findings and resolve any checkable `uncertainties` in ${manifest}, then validate once."
+        : "The initial SDRF passed review and was escalated (${trigger_reason}) for targeted verification against ${review} and ${manifest}. Keep verified values intact, resolve `uncertainties` in ${manifest} (or reset unsupported guesses to `not available`), and validate once."}
     ${checks ? "The deterministic checks of that SDRF are in ${checks}. A finding marked `(pattern card: <id>)` has a worked example at `\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns/<id>.md`: read it before you fix that finding." : ''}
     ${patterns && params.pattern_cards ? "${patterns} holds worked examples of the patterns that apply to this dataset; read it before you start. Its rows show structure only: never copy their values." : ''}
-    Fix only what the findings name, then validate once. Do not run `sdrf-tools review-gate`, `pending`, `status` or `manifest-coverage`: the pipeline's next review is the gate.
+    Do not run `sdrf-tools review-gate`, `pending`, `status` or `manifest-coverage`: the pipeline's next review is the gate.
+    Keep every deposited run from ${sdrf} in the single output `revised/${pxd}.sdrf.tsv`, and verify `revised/${pxd}.evidence.json` with `python3 -m json.tool revised/${pxd}.evidence.json > /dev/null`.
     Every turn is a model request and every file you read is sent again with every later request: combine independent lookups into one shell command per turn, and read a file larger than 40 KB only in the parts you need (grep, sed -n).
     Do not ask questions.
     External reviewer: a separate pipeline task runs `sdrf-adversarial-review` in a fresh context.

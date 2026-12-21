@@ -1,0 +1,38 @@
+nextflow_process {
+
+    name "Test process SDRF_PROVENANCE"
+    script "modules/local/sdrf_provenance/main.nf"
+    process "SDRF_PROVENANCE"
+    tag "container"  // runs sdrf-tools in the process: needs the runner container (-profile docker), not in the unit job
+
+    // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the task writes no record and
+    // succeeds. With an image that has it, the record holds the annotate entry and the review entry.
+    test("an annotated SDRF gets an annotate and a review entry, or no record without the provenance command") {
+
+        when {
+            params {
+                model = 'test/model-a'
+                review_model = 'test/model-b'
+            }
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null)
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0][0]
+            assert process.success
+            if (out.provenance != null) {
+                def entries = path(out.provenance.toString()).json.entries
+                assertAll(
+                    { assert entries*.step == ['annotate', 'review'] },
+                    { assert entries[0].actor.model == 'test/model-a' && entries[0].actor.role == 'producer' },
+                    { assert entries[1].actor.model == 'test/model-b' && entries[1].review.verdict == 'PASS' },
+                )
+            }
+        }
+    }
+}

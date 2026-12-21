@@ -69,3 +69,60 @@ def test_expand_without_archives_is_unchanged(tmp_path):
     files.write_text(json.dumps(original))
     archive_runs.expand(str(files), opener=lambda url: (_ for _ in ()).throw(AssertionError("no fetch")))
     assert json.loads(files.read_text()) == original
+
+
+def _flaky(reader, failures):
+    """An opener that fails `failures` times per URL (as a throttled FTP server does), then serves `reader`."""
+    calls = {}
+
+    def opener(url):
+        calls[url] = calls.get(url, 0) + 1
+        if calls[url] <= failures:
+            raise OSError("<urlopen error [Errno 111] Connection refused>")
+        return reader
+    return opener, calls
+
+
+def test_expand_retries_failed_archives_in_later_rounds(tmp_path):
+    z = _zip(tmp_path / "a.zip", ["S1.raw"])
+    files = tmp_path / "files.json"
+    files.write_text(json.dumps({"files": ["a.zip", "b.raw"], "urls": {"a.zip": "https://example/a.zip"}}))
+    opener, calls = _flaky(_reader(z), failures=2)
+    waits = []
+    archive_runs.expand(str(files), opener=opener, waits=(1, 2, 3), sleep=waits.append)
+    d = json.loads(files.read_text())
+    assert d["files"] == ["S1.raw", "b.raw"]
+    assert d["archives"]["a.zip"]["runs"] == 1 and "error" not in d["archives"]["a.zip"]
+    assert calls["https://example/a.zip"] == 3 and waits == [1, 2]
+
+
+def test_expand_gives_up_after_the_last_round(tmp_path):
+    files = tmp_path / "files.json"
+    files.write_text(json.dumps({"files": ["a.zip"], "urls": {"a.zip": "https://example/a.zip"}}))
+    opener, calls = _flaky(None, failures=99)
+    waits = []
+    archive_runs.expand(str(files), opener=opener, waits=(1, 2), sleep=waits.append)
+    d = json.loads(files.read_text())
+    assert d["files"] == ["a.zip"] and "Connection refused" in d["archives"]["a.zip"]["error"]
+    assert calls["https://example/a.zip"] == 3 and waits == [1, 2]
+
+
+def test_expand_retries_a_reply_that_is_not_a_zip(tmp_path):
+    # a throttled server can answer the tail request with something that has no end-of-directory record
+    z = _zip(tmp_path / "a.zip", ["S1.d/analysis.tdf"])
+    good = _reader(z)
+    junk = (lambda start, end: b"x" * (end - start + 1), 100)
+    replies = [junk, good]
+    files = tmp_path / "files.json"
+    files.write_text(json.dumps({"files": ["a.zip"], "urls": {"a.zip": "https://example/a.zip"}}))
+    archive_runs.expand(str(files), opener=lambda url: replies.pop(0), waits=(1,), sleep=lambda s: None)
+    assert json.loads(files.read_text())["files"] == ["S1.d"]
+
+
+def test_expand_does_not_wait_when_every_archive_lists(tmp_path):
+    z = _zip(tmp_path / "a.zip", ["S1.raw"])
+    files = tmp_path / "files.json"
+    files.write_text(json.dumps({"files": ["a.zip"], "urls": {"a.zip": "https://example/a.zip"}}))
+    waits = []
+    archive_runs.expand(str(files), opener=lambda url: _reader(z), waits=(1, 2), sleep=waits.append)
+    assert waits == []

@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "dataset": "PXD060757",
+  "artifact": "PXD060757.sdrf.tsv",
+  "entries": [
+    {
+      "index": 0,
+      "step": "annotate",
+      "recorded_at": "2026-12-01T00:00:00Z",
+      "actor": {
+        "kind": "agent",
+        "name": "sdrf-annotate",
+        "version": "0.1.0dev",
+        "model": "test-model",
+        "role": "producer"
+      },
+      "sha256_before": null,
+      "sha256_after": "2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5",
+      "evidence_sha256": "5a8091e934b0c3ba6eb78d6671663743e5f14012de7885122420adb9b08984be"
+    },
+    {
+      "index": 1,
+      "step": "review",
+      "recorded_at": "2026-12-01T00:00:00Z",
+      "actor": {
+        "kind": "agent",
+        "name": "sdrf-adversarial-review",
+        "version": "0.1.0dev",
+        "model": "test-model",
+        "role": "reviewer"
+      },
+      "sha256_before": "2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5",
+      "sha256_after": "2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5",
+      "evidence_sha256": "5a8091e934b0c3ba6eb78d6671663743e5f14012de7885122420adb9b08984be",
+      "review": {
+        "verdict": "PASS",
+        "independent": true,
+        "report_sha256": "211edf15c854c615aefbed7edec273615b157f74369c16f9f56bd19a0c9cd6e5",
+        "findings": [
+          {
+            "severity": "minor",
+            "category": "format",
+            "location": "comment[sdrf annotation tool]",
+            "resolution": "open"
+          }
+        ]
+      }
+    }
+  ]
+}

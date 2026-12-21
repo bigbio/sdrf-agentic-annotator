@@ -10,9 +10,10 @@ it is added after the last `comment[sdrf template]` column.
 With PXD and NAMES.tsv, the samples are renamed to `<PXD>-Sample-<n>`: every distinct `source name` gets
 the next number in the order it first appears, so rows of one sample (fractions, replicate runs, labels)
 keep one name. NAMES.tsv lists the original name of each sample next to its new name. Nothing else in the
-file changes.
+file changes: cells are read and written as raw TSV fields, so quotes in a cell are kept as they are.
 """
 import csv
+import io
 import sys
 
 COLUMN = "comment[sdrf annotation tool]"
@@ -53,13 +54,20 @@ def name_samples(rows, pxd):
 if __name__ == "__main__":
     src, dst, version = sys.argv[1:4]
     with open(src, newline="") as f:
-        rows = list(csv.reader(f, delimiter="\t"))
+        text = f.read()
+    rows = list(csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
     rows = stamp(rows, version)
     pairs = []
     if len(sys.argv) > 5:
         rows, pairs = name_samples(rows, sys.argv[4])
     with open(dst, "w", newline="") as f:
-        csv.writer(f, delimiter="\t", lineterminator="\n").writerows(rows)
+        csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE, quotechar=None).writerows(rows)
+    if text and not text.endswith(("\n", "\r")):
+        # Keep a missing final newline missing: the provenance digest counts it, and a stamp that
+        # only added it would change the file without changing a cell.
+        with open(dst, "r+b") as f:
+            f.seek(-1, 2)
+            f.truncate()
     if len(sys.argv) > 5:
         with open(sys.argv[5], "w", newline="") as f:
             csv.writer(f, delimiter="\t", lineterminator="\n").writerows([["original source name", SOURCE]] + [list(p) for p in pairs])

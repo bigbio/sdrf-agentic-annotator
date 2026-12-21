@@ -12,6 +12,7 @@ workflow PIPELINE_INITIALISATION {
 
     main:
     validateParameters()
+    checkCrossFamilyReview()
     log.info(paramsSummaryLog(workflow))
 
     // samplesheetToList returns one list per row in schema column order (pxd, ref_sdrf, ref_dir),
@@ -31,7 +32,7 @@ SUBWORKFLOW FOR PIPELINE COMPLETION
 
 workflow PIPELINE_COMPLETION {
     take:
-    summary // path: summary.tsv or refine_summary.tsv, both with `pxd` and `final_verdict` columns
+    summary // path: summary.tsv or refine_summary.tsv, both with `pxd`, `final_verdict` and `final_output` columns
 
     main:
     // A final FAIL is a content outcome, not an infrastructure error: warn, and stop only on request
@@ -40,6 +41,7 @@ workflow PIPELINE_COMPLETION {
         def noReview = rows.findAll { r -> r.final_verdict == 'NO_REVIEW' }.collect { r -> r.pxd }
         def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW']) }.collect { r -> r.pxd }
         def lowConf = rows.findAll { r -> r.final_verdict == 'LOW_CONF' }.collect { r -> r.pxd }
+        def notStamped = rows.findAll { r -> r.final_output == 'failed' }.collect { r -> r.pxd }
         if (notPass) {
             log.warn(
                 "Final review did not pass for ${notPass.size()} PXD(s): ${notPass.join(', ')}. " + "This is a content outcome, not an infrastructure error. See ${tsv.name} and review reports."
@@ -55,10 +57,15 @@ workflow PIPELINE_COMPLETION {
                 "Final verdict is LOW_CONF for ${lowConf.size()} PXD(s): ${lowConf.join(', ')}. " + "Accepted and passed on; revisit if you want a stronger annotation."
             )
         }
-        if (isTrue(params.exit_on_review_fail) && (notPass || noReview)) {
-            def failed = notPass + noReview
+        if (notStamped) {
+            log.warn(
+                "The stamp step failed for ${notStamped.size()} PXD(s): ${notStamped.join(', ')}. " + "Their SDRF passed review but has no final/ folder: the stamped SDRF did not validate, the stamp changed other columns, or the provenance check failed. See the SDRF_STAMP error in the log."
+            )
+        }
+        if (isTrue(params.exit_on_review_fail) && (notPass || noReview || notStamped)) {
+            def failed = notPass + noReview + notStamped
             error(
-                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish counts as not passed."
+                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict or no final output: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish, or whose stamp step failed, counts as not passed."
             )
         }
     }
@@ -140,6 +147,17 @@ def readDeliverable(path) {
     }
 }
 
+// The provenance record published next to an SDRF (<stem>.provenance.json, the name sdrf-tools gives it), or
+// null: refine mode continues it when the samplesheet's ref_sdrf has one.
+def publishedRecord(sdrf) {
+    if (!sdrf) {
+        return null
+    }
+    def f = file(sdrf as String)
+    def name = f.name.toLowerCase().endsWith('.sdrf.tsv') ? f.name.substring(0, f.name.length() - '.sdrf.tsv'.length()) : f.baseName
+    return fileIfExists(f.parent, "${name}.provenance.json")
+}
+
 def fileIfExists(dir, name) {
     def f = dir.resolve(name as String)
     return f.exists() ? f : null
@@ -216,6 +234,193 @@ def isBetter(base, refined) {
     return refined.confidence > base.confidence
 }
 
+// Safely access optional manifest field on review records (unit tests may omit manifest)
+def manifestOf(rec) {
+    if (!rec) {
+        return null
+    }
+    try {
+        return rec.manifest
+    }
+    catch (_e: Exception) {
+        return null
+    }
+}
+
+// Count non-empty entries in <pxd>.evidence.json `uncertainties` array (0 when absent or unreadable)
+def readUncertainties(manifest) {
+    if (!manifest) {
+        return 0
+    }
+    try {
+        def f = (manifest instanceof java.nio.file.Path) ? manifest : file(manifest as String)
+        if (!f.exists()) {
+            return 0
+        }
+        def json = new groovy.json.JsonSlurper().parseText(f.text)
+        if (json instanceof Map && json.uncertainties instanceof List) {
+            return (json.uncertainties as List).findAll { item -> item != null && item.toString().trim() }.size()
+        }
+        return 0
+    }
+    catch (_e: Exception) {
+        return 0
+    }
+}
+
+// Bi-directional Stage-3 escalation router: escalate on FAIL, PASS below confidence threshold, or non-empty manifest uncertainties
+def escalationTrigger(reviewPath, manifestPath, confThreshold, checkUncertainty) {
+    def rev = readReview(reviewPath)
+    def uncCount = readUncertainties(manifestPath)
+    def reasons = []
+    if (rev.verdict != 'PASS') {
+        reasons << 'fail'
+    }
+    else {
+        if (confThreshold > 0 && rev.confidence < confThreshold) {
+            reasons << 'low_conf'
+        }
+        if (checkUncertainty && uncCount > 0) {
+            reasons << 'uncertainties'
+        }
+    }
+    return [
+        escalate: !reasons.isEmpty(),
+        reason: reasons ? reasons.join('+') : 'none',
+        verdict: rev.verdict,
+        confidence: rev.confidence,
+        uncertainties: uncCount,
+    ]
+}
+
+// Monotonic regression guard for escalated revisions (judges only verdict, run coverage,
+// reviewer confidence, and resolved uncertainties — never penalises resetting unverified guesses to `not available`).
+def chooseNonRegressing(prev, cand, candStage = 'revised', fallbackStage = 'fallback_initial', covMin = 0.95) {
+    def pScore = scoreOf(prev)
+    if (!cand) {
+        return (pScore.verdict == 'PASS')
+            ? [chosen: prev, stage: fallbackStage]
+            : [chosen: null, stage: 'no_review']
+    }
+    if (pScore.verdict != 'PASS') {
+        def cFailScore = scoreOf(cand)
+        if (covMin > 0 && pScore.coverage != null && pScore.coverage >= covMin && (cFailScore.coverage == null || cFailScore.coverage + 1e-6 < covMin)) {
+            return [chosen: prev, stage: fallbackStage]
+        }
+        if (pScore.coverage != null && (cFailScore.coverage == null || (cFailScore.verdict != 'PASS' && cFailScore.coverage + 1e-6 < pScore.coverage))) {
+            return [chosen: prev, stage: fallbackStage]
+        }
+        return [chosen: cand, stage: candStage]
+    }
+    def cScore = scoreOf(cand)
+    if (cScore.verdict != 'PASS') {
+        return [chosen: prev, stage: fallbackStage]
+    }
+    if (pScore.coverage != null && (cScore.coverage == null || cScore.coverage < pScore.coverage)) {
+        return [chosen: prev, stage: fallbackStage]
+    }
+    def pUnc = readUncertainties(manifestOf(prev))
+    def cUnc = readUncertainties(manifestOf(cand))
+    if (cScore.confidence > pScore.confidence || (cScore.confidence >= pScore.confidence && cUnc < pUnc)) {
+        return [chosen: cand, stage: candStage]
+    }
+    return [chosen: prev, stage: fallbackStage]
+}
+
+// Underlying model family of a `<provider>/<model>` identifier, even when routed behind one gateway (bedrock/, ebi/, openrouter/)
+def modelFamily(modelStr) {
+    if (!modelStr) {
+        return 'unknown'
+    }
+    def lower = (modelStr as String).trim().toLowerCase()
+    if (lower.contains('claude') || lower.contains('anthropic')) {
+        return 'anthropic'
+    }
+    if (lower.contains('grok') || lower.contains('xai') || lower.contains('x-ai')) {
+        return 'xai'
+    }
+    if (lower.contains('glm') || lower.contains('zai') || lower.contains('zhipu')) {
+        return 'zai'
+    }
+    if (lower.contains('deepseek')) {
+        return 'deepseek'
+    }
+    if (lower.contains('neon')) {
+        return 'neon'
+    }
+    if (lower.contains('gemini') || lower.contains('gemma') || lower.startsWith('google/')) {
+        return 'google'
+    }
+    if (lower.contains('kimi') || lower.contains('moonshot')) {
+        return 'moonshot'
+    }
+    if (lower.contains('qwen') || lower.contains('alibaba')) {
+        return 'qwen'
+    }
+    if (lower.contains('nova') || lower.contains('amazon.')) {
+        return 'amazon'
+    }
+    if (lower.contains('mistral') || lower.contains('codestral')) {
+        return 'mistral'
+    }
+    if (lower.contains('llama') || lower.contains('meta.')) {
+        return 'meta'
+    }
+    if (lower.contains('openai') || lower =~ /(^|[\/\.])(gpt-|o[134](-|$))/) {
+        return 'openai'
+    }
+    return 'unknown'
+}
+
+// Warn (or abort when --require_cross_family_review is true) if review_model shares a family with any active producer/escalator
+def checkCrossFamilyReview() {
+    def annModel = (params.annotate_model ?: params.model) as String
+    def revModel = (params.review_model ?: params.model) as String
+    def escModel = (params.escalate_model ?: annModel) as String
+    def esc2Model = (params.escalate_2_model ?: escModel) as String
+    def annFam = modelFamily(annModel)
+    def revFam = modelFamily(revModel)
+    def escFam = modelFamily(escModel)
+    def esc2Fam = modelFamily(esc2Model)
+    def strict = isTrue(params.require_cross_family_review)
+    def rawMaxRev = isTrue(params.revise) ? (params.max_revise as Integer) : 0
+    def effectiveMaxRev = isTrue(params.refine) ? Math.min(rawMaxRev, 1) : rawMaxRev
+    def multiConfigured = (params.annotate_model || params.review_model || params.escalate_model || (effectiveMaxRev >= 2 && params.escalate_2_model) || strict)
+    if (!multiConfigured) {
+        return null
+    }
+    def clashes = []
+    if (revFam == 'unknown' || annFam == 'unknown') {
+        clashes << "unrecognized model family for review_model (${revModel}, family=${revFam}) or annotate_model (${annModel}, family=${annFam})"
+    }
+    else if (revFam == annFam) {
+        clashes << "review_model (${revModel}, family=${revFam}) shares family with annotate_model (${annModel}, family=${annFam})"
+    }
+    if (effectiveMaxRev >= 1) {
+        if (escFam == 'unknown') {
+            clashes << "unrecognized model family for escalate_model (${escModel}, family=${escFam})"
+        }
+        else if (revFam != 'unknown' && revFam == escFam && (params.escalate_model || strict)) {
+            clashes << "review_model (${revModel}, family=${revFam}) shares family with escalate_model (${escModel}, family=${escFam})"
+        }
+    }
+    if (effectiveMaxRev >= 2) {
+        if (esc2Fam == 'unknown') {
+            clashes << "unrecognized model family for escalate_2_model (${esc2Model}, family=${esc2Fam})"
+        }
+        else if (revFam != 'unknown' && revFam == esc2Fam && (params.escalate_2_model || strict)) {
+            clashes << "review_model (${revModel}, family=${revFam}) shares family with escalate_2_model (${esc2Model}, family=${esc2Fam})"
+        }
+    }
+    if (clashes) {
+        def msg = "Cross-family review check: ${clashes.join('; ')}. Same-family self-review misses ~33% of real defects."
+        if (strict) {
+            error("${msg} Choose an orthogonal --review_model family or set --require_cross_family_review false.")
+        }
+        log.warn(msg)
+    }
+}
+
 // Rows of a summary TSV as maps keyed by its header
 def readSummary(tsv) {
     def lines = tsv.readLines().findAll { line -> line.trim() }
@@ -224,6 +429,12 @@ def readSummary(tsv) {
     }
     def header = lines[0].split('\t') as List
     return lines.drop(1).collect { line -> [header, line.split('\t', -1) as List].transpose().collectEntries() }
+}
+
+// final_output of a stamped SDRF, from its <pxd>.provenance_check.txt: `stamped_unchecked` when the image's
+// sdrf-tools has no provenance command (the check file says it was skipped), else `stamped`
+def finalOutput(check) {
+    return check && file(check as String).text.startsWith('Skipped') ? 'stamped_unchecked' : 'stamped'
 }
 
 // Boolean parameter value. On the command line, `--revise false` arrives as the string 'false'.
@@ -241,6 +452,10 @@ def softwareVersionsToYAML(rows) {
         (workflow.manifest.name): workflow.manifest.version,
         Nextflow: workflow.nextflow.version.toString(),
         agent_model: agent.model,
+        annotate_model: params.annotate_model ?: params.model,
+        review_model: params.review_model ?: params.model,
+        escalate_model: params.escalate_model ?: (params.annotate_model ?: params.model),
+        escalate_2_model: params.escalate_2_model ?: (params.escalate_model ?: (params.annotate_model ?: params.model)),
         agent_api_provider: agent.apiProvider,
         agent_container: agent.container,
     ]

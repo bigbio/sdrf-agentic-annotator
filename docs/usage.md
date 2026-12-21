@@ -32,7 +32,10 @@ PXD058436,
 When `ref_sdrf` is empty, `SDRF_FETCH_BASELINE` runs `sdrf-tools curated <PXD>` and downloads
 `<PXD>.sdrf.tsv` from `bigbio/sdrf-annotated-datasets`. If the PXD has only one SDRF with another
 name, it takes that file. The task fails when the PXD has no curated SDRF, or has several and none
-is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases.
+is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases. The provenance record published
+with the SDRF (`<stem>.provenance.json` in the same folder) is fetched too, or taken from next to
+`ref_sdrf`, so that the refined SDRF's record continues it (see
+[output.md](output.md#provenance-record)).
 
 Run it exactly like annotate mode, with `--refine`:
 
@@ -83,7 +86,8 @@ PXD074155,/data/results/run1/PXD074155
 The folder holds `<PXD>.sdrf.tsv` and `<PXD>.evidence.json` (a row without the manifest is skipped
 with a warning), and optionally `<PXD>.validation.txt`, `<PXD>.report.md`, `samples.tsv`,
 `technical.tsv` and `evidence/`. The review, revise and stamp steps are those of annotate mode,
-so a passing SDRF ends in `final/` as usual:
+so a passing SDRF ends in `final/` as usual. Its provenance record starts with an `import` entry by the
+pipeline; a `<PXD>.provenance.json` in the folder is not continued:
 
 ```bash
 nextflow run bigbio/sdrf-agentic-annotator -profile docker \
@@ -238,11 +242,25 @@ the sheet's search settings, and writes at most 4 cards (6,000 characters):
 - revise: SDRF_COVERAGE matches the SDRF under review, and a check finding that a card explains ends with
   `(pattern card: <id>)`; the revise agent gets the checks and the cards.
 
-### A model per step
+### Tiered models, reasoning effort and cross-family escalation
 
-`--annotate_model` sets the model of the annotate, revise and refine agents, and `--review_model` the model of the
-review agent; both default to `--model`. A model that is saturated then slows only its own step, and the reviewer can
-be a different model from the annotator. With a gateway, list every model you use in the `models.json` provider.
+Each stage can run a distinct model and thinking effort (`.pi/settings.json` `defaultThinkingLevel`):
+
+- **Stage 1 (Producer — annotate / refine)**: `--annotate_model` (default: `--model`) and `--annotate_effort`
+- **Stage 2 (Orthogonal Reviewer — initial and post-escalation review)**: `--review_model` (default: `--model`) and `--review_effort`
+- **Stage 3 (Escalation Reviser)**: `--escalate_model` (default: `--annotate_model` or `--model`) and `--escalate_effort` for Round 1, plus `--escalate_2_model` / `--escalate_2_effort` for Round 2 when `--max_revise 2` is enabled and Round 1 still fails review.
+
+With a gateway, list every model you use in the `models.json` provider. Set `--require_cross_family_review` to abort initialisation if `--review_model` belongs to the same model family as `--annotate_model` or `--escalate_model` (preventing same-family self-review blind spots).
+
+By default only `FAIL` reviews enter `SDRF_REVISE`. To also escalate uncertain Stage-1 `PASS` outputs to `--escalate_model`:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `--escalate_below_confidence` | `0.0` | Route a Stage-1 `PASS` to `SDRF_REVISE` when reviewer `confidence` is below this threshold (`0..1`, or missing). `0.0` = disabled. |
+| `--escalate_on_uncertainty` | `false` | Route a Stage-1 `PASS` to `SDRF_REVISE` when `<pxd>.evidence.json` contains a non-empty `uncertainties` array. |
+| `--require_cross_family_review` | `false` | Error at startup when `--review_model` shares a model family with `--annotate_model` or `--escalate_model`. |
+
+When an already-passing Stage-1 SDRF is escalated for `low_conf` or `uncertainties`, a monotonic regression guard compares the re-reviewed Stage-3 output against Stage 1 and automatically falls back to the Stage-1 `PASS` (`fallback_initial` in `escalation_summary.tsv`) if the escalated revision fails review or regresses coverage or confidence. Honest resets of unverified guesses to `not available` are never penalised.
 
 ### Revise rounds and parallelism
 
@@ -316,6 +334,11 @@ singularity build sdrf-agentic-annotator.sif docker://ghcr.io/bigbio/sdrf-agenti
 ```
 
 and point the profile at it, or add the cached pull into the shared cache directory.
+
+The pinned image (sdrf-skills `sha-2425028`) has no `sdrf-tools provenance` command, so the pipeline
+skips its provenance steps with a warning (see [output.md](output.md#provenance-record)). The digest and
+the `SDRF_SKILLS_IMAGE` tag are bumped in a later change, once bigbio/sdrf-skills#244 is merged and its
+image is built; the provenance steps then run without a change to the pipeline.
 
 The skills in `modules/local/*/skills/` must have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile. Nextflow cannot load them from bigbio/sdrf-skills yet (see
