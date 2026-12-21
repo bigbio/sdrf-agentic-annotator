@@ -11,8 +11,12 @@ when it ends with that SDRF; revise to continue `provenance`, the record of the 
 review entry from the review report (a report that sdrf-tools refuses is recorded as a FAIL). A revise or
 refine that left the SDRF unchanged gets no entry (sdrf-tools refuses it), which the task output says; a
 PASS of that content then addresses the open findings of the earlier reviews. The pipeline writes the
-record from its own parameters, not the agents: the producer model is `annotate_model` (else `model`), the reviewer model `review_model` (else
-`model`), and the version is the pipeline's. An sdrf-tools without the `provenance` command (the runner image pinned before bigbio/sdrf-skills#244)
+record from its own parameters, not the agents: the producer model and effort are those of the agent stage
+that produced the SDRF (`producer_model`, `producer_effort`: stageModel and stageEffort of annotate, revise or
+revise_2), the reviewer's those of the review stage, and the version is the pipeline's. `verdict` is the
+verdict of the review entry (PASS or FAIL; empty when no record was written): the pipeline routes and
+summarises the review by it, so a PASS report that sdrf-tools refused counts as the FAIL the record says.
+An sdrf-tools without the `provenance` command (the runner image pinned before bigbio/sdrf-skills#244)
 writes no record: the task logs a warning and succeeds. So does an entry that sdrf-tools refuses, and an
 sdrf-tools whose provenance command fails (with an error in the log; SDRF_STAMP then fails on the missing
 record); the review flow never waits on a failed record.
@@ -34,7 +38,9 @@ process SDRF_PROVENANCE {
         review: Path,
         provenance: Path?,
         previous: Path?,
-        baseline: Path?
+        baseline: Path?,
+        producer_model: String,
+        producer_effort: String?
     )
 
     stage:
@@ -47,6 +53,7 @@ process SDRF_PROVENANCE {
     record(
         pxd: pxd,
         provenance: file("${pxd}.provenance.json", optional: true),
+        verdict: env('RECORDED_VERDICT'),
     )
 
     topic:
@@ -54,17 +61,21 @@ process SDRF_PROVENANCE {
     tuple(task.process, 'container', task.container) >> 'versions'
 
     script:
-    def producer = params.annotate_model ?: params.model
+    // The review stage as conf/base.config routes SDRF_REVIEW (stageModel and stageEffort of `review`)
     def reviewer = params.review_model ?: params.model
+    def reviewerEffort = params.review_effort
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     """
+    RECORDED_VERDICT=''
     supported=0
     sdrf_provenance.py supported || supported=\$?
     if [ \$supported -eq 0 ]; then
         sdrf_provenance.py review ${pxd} --step ${step} --sdrf ${sdrf} --manifest ${manifest} --review ${review} \\
             ${provenance ? "--record ${provenance}" : ''} ${previous ? "--previous ${previous}" : ''} ${baseline ? "--baseline ${baseline}" : ''} \\
-            --producer-model '${producer}' --reviewer-model '${reviewer}' --version '${workflow.manifest.version}' \\
+            --producer-model '${producer_model}' ${producer_effort ? "--producer-effort '${producer_effort}'" : ''} \\
+            --reviewer-model '${reviewer}' ${reviewerEffort ? "--reviewer-effort '${reviewerEffort}'" : ''} --version '${workflow.manifest.version}' \\
             || echo "WARNING: ${pxd}: the provenance record could not be written (see above); later steps of ${pxd} record nothing" >&2
+        RECORDED_VERDICT=\$(cat recorded_verdict.txt 2> /dev/null || true)
     elif [ \$supported -eq 3 ]; then
         echo "WARNING: ${pxd}: the sdrf-tools of this image has no provenance command, so no provenance record is written (bigbio/sdrf-skills#244 is not in the image yet)" >&2
     else

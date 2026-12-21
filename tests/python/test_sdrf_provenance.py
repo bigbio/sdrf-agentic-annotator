@@ -33,6 +33,13 @@ step = sys.argv[sys.argv.index("--step") + 1]
 entry = {"index": len(entries), "step": step}
 if step == "review":
     entry["review"] = {"findings": [{"severity": "blocker"}, {"severity": "minor"}]}
+    if "--verdict" in sys.argv:
+        entry["review"]["verdict"] = sys.argv[sys.argv.index("--verdict") + 1]
+    else:
+        try:
+            entry["review"]["verdict"] = json.load(open(sys.argv[sys.argv.index("--review-report") + 1]))["verdict"]
+        except (ValueError, KeyError):
+            pass
 entries.append(entry)
 json.dump({"entries": entries}, open(record, "w"))
 print(f"{record}: entries[{len(entries) - 1}] {step}")
@@ -151,6 +158,32 @@ def test_annotate_starts_the_record_with_the_producer_then_the_review(tmp_path, 
     assert (option(review, "--actor-name"), option(review, "--role"), option(review, "--model")) == ("sdrf-adversarial-review", "reviewer", "google/model-b")
     assert option(review, "--review-report") == str(tmp_path / "in" / "PXD1.review.json")
     assert (tmp_path / "work" / "PXD1.provenance.json").exists()
+
+
+def test_each_agent_entry_names_the_effort_of_its_stage_or_none(tmp_path, tools):
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate", "--producer-effort", "high", "--reviewer-effort", "low")) == 0
+    annotate, review = tools()
+    assert option(annotate, "--effort") == "high" and option(review, "--effort") == "low"
+    earlier = write(tmp_path / "earlier" / "PXD1.provenance.json", json.dumps({"entries": [{"index": 0, "step": "annotate"}]}))
+    previous = write(tmp_path / "previous" / "PXD1.sdrf.tsv", SDRF.replace("b.raw", "c.raw"))
+    args = review_args(tmp_path, "revise", "--record", str(earlier), "--previous", str(previous), "--producer-model", "openai/escalated", "--producer-effort", "xhigh")
+    assert sdrf_provenance.main(args) == 0
+    revise, review = tools()[2:]
+    assert (option(revise, "--model"), option(revise, "--effort")) == ("openai/escalated", "xhigh")
+    assert "--effort" not in review
+
+
+def test_the_recorded_verdict_is_written_for_the_pipeline(tmp_path, tools, monkeypatch):
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 0
+    assert (tmp_path / "work" / "recorded_verdict.txt").read_text() == "PASS\n"
+    # A PASS report that sdrf-tools refuses is recorded, and so routed, as a FAIL
+    monkeypatch.setenv("FAKE_REFUSE_REPORT", "1")
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 0
+    assert (tmp_path / "work" / "recorded_verdict.txt").read_text() == "FAIL\n"
+    # No record, no recorded verdict: the pipeline goes by the report
+    monkeypatch.setenv("FAKE_REFUSE_STEP", "annotate")
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 1
+    assert not (tmp_path / "work" / "recorded_verdict.txt").exists()
 
 
 def fake_tools(tmp_path, monkeypatch, body):

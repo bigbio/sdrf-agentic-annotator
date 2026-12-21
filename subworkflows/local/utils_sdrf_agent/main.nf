@@ -88,7 +88,10 @@ FUNCTIONS
 // Verdict and confidence of a review report written by an agent. A report the pipeline cannot
 // read (e.g. JSON wrapped in a markdown code fence that is not JSON inside) is a FAIL with a
 // warning, never a crash of the whole run. The verdict is upper-cased, so `pass` is a PASS.
-def readReview(review) {
+// `recorded` is the verdict that SDRF_PROVENANCE recorded for the review (recordedVerdict): a recorded FAIL
+// overrides a PASS report, which sdrf-tools then refused (`refused` is true), so the run routes and summarises
+// the review as the provenance check will judge it.
+def readReview(review, recorded = null) {
     def text = review.text.trim()
     if (text.startsWith('```')) {
         text = text.replaceFirst('^```[A-Za-z]*', '').replaceFirst('```$', '').trim()
@@ -101,10 +104,27 @@ def readReview(review) {
         log.warn("Cannot parse the review report ${review}: ${e.message}. Counting it as FAIL.")
     }
     if (!(json instanceof Map)) {
-        return [verdict: 'FAIL', confidence: -1.0d]
+        return [verdict: 'FAIL', confidence: -1.0d, refused: false]
     }
     def verdict = json.verdict ? (json.verdict as String).trim().toUpperCase() : 'FAIL'
-    return [verdict: verdict, confidence: toConfidence(json.confidence)]
+    def refused = verdict == 'PASS' && recorded == 'FAIL'
+    return [verdict: refused ? 'FAIL' : verdict, confidence: toConfidence(json.confidence), refused: refused]
+}
+
+// The verdict SDRF_PROVENANCE recorded for a review record (PASS or FAIL), or null when it wrote no record
+// (or the record has no `verdict`, as in unit tests)
+def recordedVerdict(rec) {
+    try {
+        return rec?.verdict ? (rec.verdict as String).trim() : null
+    }
+    catch (_e: Exception) {
+        return null
+    }
+}
+
+// readReview of a review record, with the verdict that its provenance record holds
+def verdictOf(rec) {
+    return readReview(rec.review, recordedVerdict(rec))
 }
 
 // The files of an existing annotation for --review_existing: a folder laid out like an annotate
@@ -216,7 +236,7 @@ def coverageLabel(coverage) {
 
 // Verdict, confidence and coverage of one reviewed SDRF, as compared by the refine gate
 def scoreOf(reviewed) {
-    def review = readReview(reviewed.review)
+    def review = verdictOf(reviewed)
     def coverage = readCoverage(reviewed.coverage)
     return [verdict: review.verdict, confidence: review.confidence, coverage: coverage.fraction, coverage_label: coverageLabel(coverage)]
 }
@@ -276,13 +296,14 @@ def readUncertainties(manifest) {
     }
 }
 
-// Bi-directional Stage-3 escalation router: escalate on FAIL, PASS below confidence threshold, or non-empty manifest uncertainties
-def escalationTrigger(reviewPath, manifestPath, confThreshold, checkUncertainty) {
-    def rev = readReview(reviewPath)
+// Bi-directional Stage-3 escalation router: escalate on FAIL, PASS below confidence threshold, or non-empty manifest uncertainties.
+// A PASS report that the provenance record holds as a FAIL (`recorded`, see readReview) escalates as `review_refused`.
+def escalationTrigger(reviewPath, manifestPath, confThreshold, checkUncertainty, recorded = null) {
+    def rev = readReview(reviewPath, recorded)
     def uncCount = readUncertainties(manifestPath)
     def reasons = []
     if (rev.verdict != 'PASS') {
-        reasons << 'fail'
+        reasons << (rev.refused ? 'review_refused' : 'fail')
     }
     else {
         if (confThreshold > 0 && rev.confidence < confThreshold) {
@@ -427,6 +448,29 @@ def checkCrossFamilyReview() {
         }
         log.warn(msg)
     }
+}
+
+// The model of an agent stage as conf/base.config routes it (keep the two in step): `annotate` (SDRF_ANNOTATE and
+// SDRF_REFINE), `review` (SDRF_REVIEW), `revise` (SDRF_REVISE of round 1, after a FAIL or an escalation) and
+// `revise_2` (SDRF_REVISE of round 2). The provenance record names it as the model of the stage's entry.
+def stageModel(stage) {
+    def annotate = params.annotate_model ?: params.model
+    def escalate = params.escalate_model ?: annotate
+    def models = [annotate: annotate, review: params.review_model ?: params.model, revise: escalate, revise_2: params.escalate_2_model ?: escalate]
+    if (!models.containsKey(stage)) {
+        error("Unknown agent stage: ${stage}")
+    }
+    return models[stage] as String
+}
+
+// The thinking effort of an agent stage as conf/base.config sets it (`defaultThinkingLevel`), or null when the
+// stage runs at the runtime's default, which the provenance record then leaves out
+def stageEffort(stage) {
+    def efforts = [annotate: params.annotate_effort, review: params.review_effort, revise: params.escalate_effort, revise_2: params.escalate_2_effort ?: params.escalate_effort]
+    if (!efforts.containsKey(stage)) {
+        error("Unknown agent stage: ${stage}")
+    }
+    return efforts[stage] ? efforts[stage] as String : null
 }
 
 // Rows of a summary TSV as maps keyed by its header

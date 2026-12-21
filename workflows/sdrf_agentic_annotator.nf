@@ -15,7 +15,7 @@ include { REVIEW_REVISE } from '../subworkflows/local/review_revise'
 include { SUMMARISE_REVIEWS } from '../subworkflows/local/summarise_reviews'
 include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
-include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; readReview ; softwareVersionsToYAML } from '../subworkflows/local/utils_sdrf_agent'
+include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -101,7 +101,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised = REVIEW_REVISE.out.revised
         ch_revised_review = REVIEW_REVISE.out.revised_review
         ch_coverage = REVIEW_REVISE.out.coverage
-        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> readReview(r.review).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
+        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> verdictOf(r).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
     }
     else {
         ch_pxd = ch_samplesheet.map { r -> r.pxd }
@@ -129,7 +129,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised_review = REVIEW_REVISE.out.revised_review
         ch_coverage = REVIEW_REVISE.out.coverage
         // The SDRF of a passing last review, with this pipeline named as its annotation tool
-        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> readReview(r.review).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
+        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> verdictOf(r).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
     }
 
     // The stamped SDRF with its evidence manifest and checked provenance record. A PXD whose stamp task

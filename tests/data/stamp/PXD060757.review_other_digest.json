@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "artifact": "PXD060757.sdrf.tsv",
+  "artifact_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "verdict": "PASS",
+  "summary": "Test fixture: an independent review with no blocking finding.",
+  "reviewer_context": {
+    "independent": true,
+    "context": "a separate pipeline task"
+  },
+  "evidence_manifest": "PXD060757.evidence.json",
+  "confidence": 0.9,
+  "checks": {
+    "spec_compliance": {
+      "status": "pass",
+      "evidence": "test fixture"
+    },
+    "ontology_integrity": {
+      "status": "pass",
+      "evidence": "test fixture"
+    },
+    "source_evidence": {
+      "status": "pass",
+      "evidence": "test fixture"
+    },
+    "file_mapping": {
+      "status": "pass",
+      "evidence": "test fixture"
+    },
+    "design_consistency": {
+      "status": "pass",
+      "evidence": "test fixture"
+    },
+    "omission_safety": {
+      "status": "pass",
+      "evidence": "test fixture"
+    },
+    "deterministic_validation": {
+      "status": "pass",
+      "evidence": "test fixture"
+    }
+  },
+  "findings": [
+    {
+      "severity": "minor",
+      "category": "format",
+      "location": "comment[sdrf annotation tool]",
+      "message": "manual curation names no tool",
+      "evidence": "every row"
+    }
+  ]
+}

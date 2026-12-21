@@ -5,17 +5,18 @@ SUMMARISE_REVIEWS - one summary.tsv row per PXD with the initial and final verdi
 The final verdict comes from the latest review: revise round 2, else round 1, else the
 initial review. If a revise round wrote its files but its review did not finish (the task failed
 and was skipped), the final verdict is NO_REVIEW: the revised SDRF has no verdict, and the initial
-FAIL does not stand in for it.
+FAIL does not stand in for it. Each verdict is the one the provenance record holds (verdictOf): a PASS
+report that sdrf-tools refused is a FAIL, as the provenance check of the stamp step would judge it.
 ----------------------------------------------------------------------------------------
  */
 
-include { readReview ; gateVerdict ; readCoverage ; coverageLabel ; manifestOf ; readUncertainties ; escalationTrigger ; chooseNonRegressing ; isTrue } from '../utils_sdrf_agent'
+include { verdictOf ; recordedVerdict ; gateVerdict ; readCoverage ; coverageLabel ; manifestOf ; readUncertainties ; escalationTrigger ; chooseNonRegressing ; isTrue } from '../utils_sdrf_agent'
 
 workflow SUMMARISE_REVIEWS {
     take:
-    ch_reviewed // records: pxd, review, coverage (initial review; optional manifest)
-    ch_rev1_view // records: pxd, review, coverage (review after revise round 1; optional manifest)
-    ch_rev2_view // records: pxd, review, coverage (review after revise round 2; optional manifest)
+    ch_reviewed // records: pxd, review, coverage (initial review; optional manifest and verdict)
+    ch_rev1_view // records: pxd, review, coverage (review after revise round 1; optional manifest and verdict)
+    ch_rev2_view // records: pxd, review, coverage (review after revise round 2; optional manifest and verdict)
     ch_revised // records: pxd, dir of every revise round that wrote its files ('revised' or 'revised_2')
 
     main:
@@ -38,8 +39,8 @@ workflow SUMMARISE_REVIEWS {
             def round2 = (ran2 || rev2) ? true : false
             def round1 = (ran1 || rev1) ? true : false
             def roundsRun = round2 ? 2 : (round1 ? 1 : 0)
-            def iniRev = readReview(ini.review)
-            def trig = escalationTrigger(ini.review, manifestOf(ini), conf_thresh, check_unc)
+            def iniRev = verdictOf(ini)
+            def trig = escalationTrigger(ini.review, manifestOf(ini), conf_thresh, check_unc, recordedVerdict(ini))
             def chosen = ini
             def chosenStage = 'initial'
             if (round1) {
@@ -66,7 +67,7 @@ workflow SUMMARISE_REVIEWS {
                     escalation_line: [pxd, iniRev.verdict, iniRev.confidence, trig.uncertainties, 'true', reason, roundsRun, 'no_review', 'NO_REVIEW', 'NA', 'NA', 'NA'].join('\t'),
                 )
             }
-            def review = readReview(chosen.review)
+            def review = verdictOf(chosen)
             def verdict = gateVerdict(review.verdict, review.confidence, conf_gate)
             def covLabel = coverageLabel(readCoverage(chosen.coverage))
             def finUnc = readUncertainties(manifestOf(chosen))

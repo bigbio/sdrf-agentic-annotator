@@ -4,7 +4,8 @@
 usage:
   sdrf_provenance.py review PXD --step STEP --sdrf SDRF --manifest MANIFEST --review REPORT
                      [--record RECORD] [--previous SDRF] [--baseline SDRF]
-                     --producer-model MODEL --reviewer-model MODEL --version VERSION
+                     --producer-model MODEL [--producer-effort EFFORT] --reviewer-model MODEL
+                     [--reviewer-effort EFFORT] --version VERSION
   sdrf_provenance.py supported
   sdrf_provenance.py stamp-check BEFORE AFTER
   sdrf_provenance.py stamp PXD --before BEFORE --sdrf SDRF --manifest MANIFEST --version VERSION
@@ -31,6 +32,12 @@ step that produced the reviewed SDRF, then the review entry. STEP is how the SDR
             nothing): only the review is appended, and when it is a PASS it addresses those findings
             instead (the same content passed an independent review); after a FAIL they stay open for
             the next revise.
+
+The producer (annotate, refine, revise) and reviewer entries name the model and thinking effort of the
+agent stage that ran them (`--producer-model`, `--producer-effort`, `--reviewer-model`, `--reviewer-effort`;
+no effort when the stage runs at the runtime's default): for a revise, those of its round.
+After the review entry, the verdict it records (PASS or FAIL) is written to recorded_verdict.txt, so the
+pipeline routes and summarises the review as the record has it.
 
 The review entry takes the verdict, independence and findings from the report (`--review-report`). A
 report in a markdown code fence (which readReview accepts) is unwrapped into review_report.json and passed
@@ -74,6 +81,7 @@ from pathlib import Path
 PIPELINE = "sdrf-agentic-annotator"
 PRODUCER = "sdrf-annotate"
 REVIEWER = "sdrf-adversarial-review"
+VERDICT_FILE = "recorded_verdict.txt"
 STAMP_COLUMNS = {"source name", "comment[sdrf annotation tool]"}
 
 
@@ -221,6 +229,18 @@ def open_findings(record_path, version):
     return sorted(result, key=lambda a: tuple(map(int, a.split(":"))))
 
 
+def effort(value):
+    """The --effort arguments of an actor: none when the stage runs at the runtime's default effort."""
+    return ["--effort", value] if value else []
+
+
+def recorded_verdict(record_path):
+    """The verdict of the last entry of a record when it is a review, else None."""
+    entries = json.loads(Path(record_path).read_text(encoding="utf-8-sig")).get("entries") or []
+    last = entries[-1] if entries and isinstance(entries[-1], dict) else {}
+    return (last.get("review") or {}).get("verdict") if last.get("step") == "review" else None
+
+
 def last_digest(record_path):
     """The sha256_after of the last entry of a record, or None."""
     entries = json.loads(Path(record_path).read_text(encoding="utf-8-sig")).get("entries") or []
@@ -290,9 +310,9 @@ def continues(record, baseline):
 
 def review(args):
     record = Path(f"{args.pxd}.provenance.json")
-    producer = ["--actor-kind", "agent", "--actor-name", PRODUCER, "--role", "producer", "--model", args.producer_model, "--version", args.version]
+    producer = ["--actor-kind", "agent", "--actor-name", PRODUCER, "--role", "producer", "--model", args.producer_model, *effort(args.producer_effort), "--version", args.version]
     pipeline = ["--actor-kind", "pipeline", "--actor-name", PIPELINE, "--role", "maintainer", "--version", args.version]
-    reviewer = ["--actor-kind", "agent", "--actor-name", REVIEWER, "--role", "reviewer", "--model", args.reviewer_model, "--version", args.version]
+    reviewer = ["--actor-kind", "agent", "--actor-name", REVIEWER, "--role", "reviewer", "--model", args.reviewer_model, *effort(args.reviewer_effort), "--version", args.version]
     step = args.step
     unchanged = False
     # Read the earlier record before writing ours: it can be staged under the same name, as a link
@@ -335,6 +355,9 @@ def review(args):
     elif step == "import":
         append(args.sdrf, record, "--step", "import", *pipeline, "--evidence", args.manifest, "--note", "existing SDRF reviewed by the pipeline as it is (--review_existing)")
     append_review(args, record, reviewer, unchanged)
+    verdict = recorded_verdict(record)
+    if verdict:
+        Path(VERDICT_FILE).write_text(verdict + "\n", encoding="utf-8")
 
 
 def stamp(args):
@@ -364,7 +387,9 @@ def main(argv=None):
     r.add_argument("--previous")
     r.add_argument("--baseline")
     r.add_argument("--producer-model", required=True)
+    r.add_argument("--producer-effort")
     r.add_argument("--reviewer-model", required=True)
+    r.add_argument("--reviewer-effort")
     r.add_argument("--version", required=True)
     sub.add_parser("supported")
     s = sub.add_parser("stamp-check")
@@ -396,10 +421,12 @@ def main(argv=None):
         return 0
     if args.step == "revise" and not args.previous:
         parser.error("--step revise needs --previous")
+    Path(VERDICT_FILE).unlink(missing_ok=True)
     try:
         review(args)
     except ProvenanceError as e:
         Path(f"{args.pxd}.provenance.json").unlink(missing_ok=True)
+        Path(VERDICT_FILE).unlink(missing_ok=True)
         print(f"WARNING: no provenance record for {args.pxd}: {e}", file=sys.stderr)
         return 1
     return 0

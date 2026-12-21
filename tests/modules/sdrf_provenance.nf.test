@@ -13,11 +13,43 @@ nextflow_process {
             params {
                 model = 'test/model-a'
                 review_model = 'test/model-b'
+                review_effort = 'low'
             }
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null)
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: 'high')
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0][0]
+            assert process.success
+            if (out.provenance == null) {
+                assert !out.verdict
+            }
+            else {
+                def entries = path(out.provenance.toString()).json.entries
+                assertAll(
+                    { assert entries*.step == ['annotate', 'review'] },
+                    { assert entries[0].actor.model == 'test/model-a' && entries[0].actor.effort == 'high' && entries[0].actor.role == 'producer' },
+                    { assert entries[1].actor.model == 'test/model-b' && entries[1].actor.effort == 'low' && entries[1].review.verdict == 'PASS' },
+                    { assert out.verdict == 'PASS' },
+                )
+            }
+        }
+    }
+
+    // A PASS report of another digest is refused by sdrf-tools and recorded as a FAIL: the task emits that verdict,
+    // so the pipeline routes the review as a FAIL (a revise round) instead of sending it to the stamp step.
+    test("a PASS report that sdrf-tools refuses is emitted as the FAIL that the record holds") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review_other_digest.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: null)
                 """
             }
         }
@@ -28,9 +60,9 @@ nextflow_process {
             if (out.provenance != null) {
                 def entries = path(out.provenance.toString()).json.entries
                 assertAll(
-                    { assert entries*.step == ['annotate', 'review'] },
-                    { assert entries[0].actor.model == 'test/model-a' && entries[0].actor.role == 'producer' },
-                    { assert entries[1].actor.model == 'test/model-b' && entries[1].review.verdict == 'PASS' },
+                    { assert entries[1].review.verdict == 'FAIL' },
+                    { assert !entries[0].actor.containsKey('effort') },
+                    { assert out.verdict == 'FAIL' },
                 )
             }
         }
