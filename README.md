@@ -63,8 +63,10 @@ To test the pipeline with one PXD, use `-profile test,docker`.
 [bigbio/sdrf-annotated-datasets](https://github.com/bigbio/sdrf-annotated-datasets) and only
 accepts the refined version if it is strictly better annotated (same independent review, scored
 on verdict/confidence + coverage, with coverage not worse). The samplesheet can give a
-`ref_sdrf` path per PXD, or the pipeline downloads the existing SDRF from `sdrf-annotated-datasets`
-with `sdrf-tools curated`.
+`ref_sdrf` path per PXD, or the pipeline downloads the existing SDRF and its provenance record
+from `sdrf-annotated-datasets`, both at one commit (this needs api.github.com and
+raw.githubusercontent.com). A PXD whose published provenance record does not end with its SDRF is
+skipped with an error before any agent runs: the refined SDRF's record could not continue it.
 
 ```bash
 nextflow run bigbio/sdrf-agentic-annotator -profile docker \

@@ -1,0 +1,49 @@
+nextflow_process {
+
+    name "Test process SDRF_FETCH_BASELINE"
+    script "modules/local/sdrf_fetch_baseline/main.nf"
+    process "SDRF_FETCH_BASELINE"
+    tag "qc"  // reads bigbio/sdrf-annotated-datasets on GitHub: needs the network and the runner container (-profile docker)
+
+    // The listing and both downloads come from one commit, resolved through api.github.com
+    test("an SDRF with a published record, and one without") {
+
+        when {
+            process {
+                """
+                input[0] = channel.of('PXD022811', 'pxd000070')
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0].collectEntries { r -> [(r.pxd): r] }
+            assertAll(
+                { assert process.success },
+                { assert path(out['PXD022811'].baseline.toString()).readLines()[0].startsWith('source name') },
+                { assert path(out['PXD022811'].base_record.toString()).json.entries.size() > 0 },
+                { assert path(out['pxd000070'].baseline.toString()).readLines()[0].startsWith('source name') },
+                { assert out['pxd000070'].base_record == null },
+            )
+        }
+    }
+
+    // A PXD with several SDRFs and none named <PXD>.sdrf.tsv needs ref_sdrf
+    test("a PXD with several SDRFs and none named after it fails") {
+
+        when {
+            process {
+                """
+                input[0] = 'PXD014877'
+                """
+            }
+        }
+
+        then {
+            // exit 1 is final (no retry); the error lists the SDRFs to choose from
+            assert process.failed
+            assert process.exitStatus == 1
+            assert process.stdout.any { line -> line.contains('datasets/PXD014877/PXD014877-vertebrates.sdrf.tsv') }
+        }
+    }
+}
