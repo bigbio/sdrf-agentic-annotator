@@ -188,13 +188,17 @@ def test_the_recorded_verdict_is_written_for_the_pipeline(tmp_path, tools, monke
     assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 0
     assert (tmp_path / "work" / "recorded_verdict.txt").read_text() == "PASS\n"
     # A PASS report that sdrf-tools refuses is recorded, and so routed, as a FAIL
+    assert not (tmp_path / "work" / "recorded_refusal.txt").exists()
     monkeypatch.setenv("FAKE_REFUSE_REPORT", "1")
     assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 0
     assert (tmp_path / "work" / "recorded_verdict.txt").read_text() == "FAIL\n"
+    # ... and the reason goes to the revise agent
+    assert (tmp_path / "work" / "recorded_refusal.txt").read_text() == "report.json is not a valid review report: verdict must be one of PASS, FAIL\n"
     # No record, no recorded verdict: the pipeline goes by the report
     monkeypatch.setenv("FAKE_REFUSE_STEP", "annotate")
     assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 1
     assert not (tmp_path / "work" / "recorded_verdict.txt").exists()
+    assert not (tmp_path / "work" / "recorded_refusal.txt").exists()
 
 
 def fake_tools(tmp_path, monkeypatch, body):

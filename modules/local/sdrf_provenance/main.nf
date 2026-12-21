@@ -16,6 +16,7 @@ that produced the SDRF (`producer_model`, `producer_effort`: stageModel and stag
 revise_2), the reviewer's those of the review stage, and the version is the pipeline's. `verdict` is the
 verdict of the review entry (PASS or FAIL; empty when no record was written): the pipeline routes and
 summarises the review by it, so a PASS report that sdrf-tools refused counts as the FAIL the record says.
+`refusal` is why sdrf-tools refused the report (empty otherwise): the revise agent is told it.
 An sdrf-tools without the `provenance` command (the runner image pinned before bigbio/sdrf-skills#244)
 writes no record: the task logs a warning and succeeds. So does an entry that sdrf-tools refuses, and an
 sdrf-tools whose provenance command fails (with an error in the log; SDRF_STAMP then fails on the missing
@@ -54,6 +55,7 @@ process SDRF_PROVENANCE {
         pxd: pxd,
         provenance: file("${pxd}.provenance.json", optional: true),
         verdict: env('RECORDED_VERDICT'),
+        refusal: env('RECORDED_REFUSAL'),
     )
 
     topic:
@@ -67,6 +69,7 @@ process SDRF_PROVENANCE {
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     """
     RECORDED_VERDICT=''
+    RECORDED_REFUSAL=''
     supported=0
     sdrf_provenance.py supported || supported=\$?
     if [ \$supported -eq 0 ]; then
@@ -76,6 +79,7 @@ process SDRF_PROVENANCE {
             --reviewer-model '${reviewer}' ${reviewerEffort ? "--reviewer-effort '${reviewerEffort}'" : ''} --version '${workflow.manifest.version}' \\
             || echo "WARNING: ${pxd}: the provenance record could not be written (see above); later steps of ${pxd} record nothing" >&2
         RECORDED_VERDICT=\$(cat recorded_verdict.txt 2> /dev/null || true)
+        RECORDED_REFUSAL=\$(cat recorded_refusal.txt 2> /dev/null || true)
     elif [ \$supported -eq 3 ]; then
         echo "WARNING: ${pxd}: the sdrf-tools of this image has no provenance command, so no provenance record is written (bigbio/sdrf-skills#244 is not in the image yet)" >&2
     else

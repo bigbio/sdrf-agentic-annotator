@@ -122,6 +122,22 @@ def recordedVerdict(rec) {
     }
 }
 
+// Why sdrf-tools refused the review report of a review record (SDRF_PROVENANCE `refusal`), or null
+def refusalOf(rec) {
+    try {
+        return rec?.refusal ? (rec.refusal as String).trim() : null
+    }
+    catch (_e: Exception) {
+        return null
+    }
+}
+
+// The trigger_reason that SDRF_REVISE gets for a PASS report that sdrf-tools refused: `review_refused`, with the
+// reason when there is one, so the agent is told that the report, not the SDRF, was refused, and why
+def refusedTrigger(refusal) {
+    return refusal ? "review_refused: ${refusal}" : 'review_refused'
+}
+
 // readReview of a review record, with the verdict that its provenance record holds
 def verdictOf(rec) {
     return readReview(rec.review, recordedVerdict(rec))

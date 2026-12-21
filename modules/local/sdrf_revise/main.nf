@@ -43,12 +43,17 @@ agent SDRF_REVISE {
     )
 
     prompt:
-    def isFailTrigger = !trigger_reason || trigger_reason.contains('fail')
+    // review_refused: the report passed the SDRF, but sdrf-tools refused the report itself (the reason follows the colon)
+    def isRefusedTrigger = trigger_reason && trigger_reason.startsWith('review_refused')
+    def refusal = isRefusedTrigger && trigger_reason.contains(': ') ? trigger_reason.substring(trigger_reason.indexOf(': ') + 2) : 'no reason was recorded'
+    def isFailTrigger = !isRefusedTrigger && (!trigger_reason || trigger_reason.contains('fail'))
     """
     Revise the SDRF ${sdrf} for ${pxd}. Existing annotation: reannotate.
-    ${isFailTrigger
-        ? "The external review ${review} failed. Fix its findings and resolve any checkable `uncertainties` in ${manifest}, then validate once."
-        : "The initial SDRF passed review and was escalated (${trigger_reason}) for targeted verification against ${review} and ${manifest}. Keep verified values intact, resolve `uncertainties` in ${manifest} (or reset unsupported guesses to `not available`), and validate once."}
+    ${isRefusedTrigger
+        ? "The review report ${review} passed the SDRF, but sdrf-tools refused the report itself (${refusal}), so the pipeline counts the review as failed. A refused report is usually a fault of the report (an artifact_sha256 that is not the digest of this SDRF, or a report that does not match the review-report schema), which editing the SDRF cannot fix: a new independent review checks what you hand back. Change the SDRF only where a finding in ${review} points to a real problem, keep every verified value intact, and validate once. If nothing needs to change, copy ${sdrf} to `revised/${pxd}.sdrf.tsv` unchanged and say so in the revision report."
+        : isFailTrigger
+            ? "The external review ${review} failed. Fix its findings and resolve any checkable `uncertainties` in ${manifest}, then validate once."
+            : "The initial SDRF passed review and was escalated (${trigger_reason}) for targeted verification against ${review} and ${manifest}. Keep verified values intact, resolve `uncertainties` in ${manifest} (or reset unsupported guesses to `not available`), and validate once."}
     Do not run `sdrf-tools review-gate`, `pending`, `status` or `manifest-coverage`: the pipeline's next review is the gate.
     Keep every deposited run from ${sdrf} in the single output `revised/${pxd}.sdrf.tsv`, and verify `revised/${pxd}.evidence.json` with `python3 -m json.tool revised/${pxd}.evidence.json > /dev/null`.
     Every turn is a model request and every file you read is sent again with every later request: combine independent lookups into one shell command per turn, and read a file larger than 40 KB only in the parts you need (grep, sed -n).

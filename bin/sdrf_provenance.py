@@ -39,7 +39,8 @@ The producer (annotate, refine, revise) and reviewer entries name the model and 
 agent stage that ran them (`--producer-model`, `--producer-effort`, `--reviewer-model`, `--reviewer-effort`;
 no effort when the stage runs at the runtime's default): for a revise, those of its round.
 After the review entry, the verdict it records (PASS or FAIL) is written to recorded_verdict.txt, so the
-pipeline routes and summarises the review as the record has it.
+pipeline routes and summarises the review as the record has it. When sdrf-tools refused the report, its
+reason (one line) is written to recorded_refusal.txt, so the revise agent is told why the PASS counts as a FAIL.
 
 The review entry takes the verdict, independence and findings from the report (`--review-report`). A
 report in a markdown code fence (which readReview accepts) is unwrapped into review_report.json and passed
@@ -89,6 +90,7 @@ PIPELINE = "sdrf-agentic-annotator"
 PRODUCER = "sdrf-annotate"
 REVIEWER = "sdrf-adversarial-review"
 VERDICT_FILE = "recorded_verdict.txt"
+REFUSAL_FILE = "recorded_refusal.txt"
 STAMP_COLUMNS = {"source name", "comment[sdrf annotation tool]"}
 
 
@@ -310,6 +312,7 @@ def append_review(args, record, actor, unchanged=False):
     findings_file.write_text(json.dumps(report_findings(report), indent=2) + "\n", encoding="utf-8")
     note = (f"recorded as FAIL: sdrf-tools refused the review report ({reason}), so it is not a valid review of "
             f"this content; the report's own verdict: {verdict or 'unreadable'}")
+    Path(REFUSAL_FILE).write_text(" ".join(reason.split())[:500] + "\n", encoding="utf-8")
     print(f"WARNING: {args.pxd}: review {note}", file=sys.stderr)
     append(
         args.sdrf, record, "--step", "review", *actor, "--verdict", "FAIL", *(["--independent"] if independent else []),
@@ -447,11 +450,13 @@ def main(argv=None):
     if args.step == "revise" and not args.previous:
         parser.error("--step revise needs --previous")
     Path(VERDICT_FILE).unlink(missing_ok=True)
+    Path(REFUSAL_FILE).unlink(missing_ok=True)
     try:
         review(args)
     except ProvenanceError as e:
         Path(f"{args.pxd}.provenance.json").unlink(missing_ok=True)
         Path(VERDICT_FILE).unlink(missing_ok=True)
+        Path(REFUSAL_FILE).unlink(missing_ok=True)
         print(f"WARNING: no provenance record for {args.pxd}: {e}", file=sys.stderr)
         return 1
     return 0

@@ -1,0 +1,67 @@
+nextflow_function {
+
+    name "The revise trigger of a PASS report that sdrf-tools refused carries the reason"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    tag "unit"
+
+    // SDRF_REVISE tells the agent that the report, not the SDRF, was refused, and why
+    test("the reason follows review_refused") {
+        function "refusedTrigger"
+        when {
+            function {
+                """
+                input[0] = 'the artifact_sha256 of PXD1.review.json is not the digest of PXD1.sdrf.tsv'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'review_refused: the artifact_sha256 of PXD1.review.json is not the digest of PXD1.sdrf.tsv'
+        }
+    }
+
+    test("without a reason, review_refused alone") {
+        function "refusedTrigger"
+        when {
+            function {
+                """
+                input[0] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'review_refused'
+        }
+    }
+
+    test("the refusal of a review record, null when it has none") {
+        function "refusalOf"
+        when {
+            function {
+                """
+                input[0] = record(pxd: 'PXD1', refusal: ' report.json is not a valid review report ')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'report.json is not a valid review report'
+        }
+    }
+
+    test("a record without a refusal field") {
+        function "refusalOf"
+        when {
+            function {
+                """
+                input[0] = record(pxd: 'PXD1', verdict: 'FAIL')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+}

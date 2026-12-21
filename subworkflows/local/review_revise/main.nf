@@ -18,7 +18,7 @@ include { SCORE_SDRF } from '../score_sdrf'
 include { SDRF_PROVENANCE } from '../../../modules/local/sdrf_provenance'
 include { REVISE_SDRF as REVISE_ROUND_1 } from '../revise_sdrf'
 include { REVISE_SDRF as REVISE_ROUND_2 } from '../revise_sdrf'
-include { escalationTrigger ; chooseNonRegressing ; isTrue ; recordedVerdict ; stageModel ; stageEffort ; verdictOf } from '../utils_sdrf_agent'
+include { escalationTrigger ; chooseNonRegressing ; isTrue ; recordedVerdict ; refusalOf ; refusedTrigger ; stageModel ; stageEffort ; verdictOf } from '../utils_sdrf_agent'
 
 workflow REVIEW_REVISE {
     take:
@@ -53,17 +53,18 @@ workflow REVIEW_REVISE {
                 review: r.review,
                 provenance: r.provenance,
                 verdict: r.verdict,
+                refusal: refusalOf(r),
                 escalate: trig.escalate,
                 trigger_reason: trig.reason,
             )
         }
         ch_direct_pass = ch_routed_1
             .filter { r -> !r.escalate }
-            .map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance, verdict: r.verdict) }
+            .map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance, verdict: r.verdict, refusal: r.refusal) }
 
         ch_failed_1 = ch_routed_1
             .filter { r -> r.escalate }
-            .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason) }
+            .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason == 'review_refused' ? refusedTrigger(r.refusal) : r.trigger_reason) }
             .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, evidence: r.evidence) }, by: 'pxd')
         REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, 'revise')
         ch_review_1 = REVISE_ROUND_1.out.review
@@ -73,7 +74,7 @@ workflow REVIEW_REVISE {
         // and Round 1 failed review, was skipped, or regressed coverage/confidence/spec, fall back to Stage 1.
         ch_guarded_1_meta = ch_routed_1
             .filter { r -> r.escalate }
-            .map { r -> tuple(r.pxd, record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance, verdict: r.verdict)) }
+            .map { r -> tuple(r.pxd, record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance, verdict: r.verdict, refusal: r.refusal)) }
             .join(ch_review_1.map { r -> tuple(r.pxd, r) }, remainder: true)
             .filter { _pxd, prev, _rev1 -> prev }
             .map { _pxd, prev, rev1 -> chooseNonRegressing(prev, rev1, 'revised', 'fallback_initial', cov_min) }
@@ -93,7 +94,7 @@ workflow REVIEW_REVISE {
                 }
             ch_failed_2 = ch_guarded_1
                 .filter { r -> verdictOf(r).verdict != 'PASS' }
-                .map { r -> tuple(r.pxd, record(pxd: r.pxd, review: r.review, trigger_reason: 'fail_round_2')) }
+                .map { r -> tuple(r.pxd, record(pxd: r.pxd, review: r.review, trigger_reason: verdictOf(r).refused ? refusedTrigger(refusalOf(r)) : 'fail_round_2')) }
                 .join(ch_r1_base)
                 .map { _pxd, revRec, baseRec ->
                     record(
