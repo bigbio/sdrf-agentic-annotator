@@ -42,6 +42,7 @@ workflow PIPELINE_COMPLETION {
         def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW']) }.collect { r -> r.pxd }
         def lowConf = rows.findAll { r -> r.final_verdict == 'LOW_CONF' }.collect { r -> r.pxd }
         def notStamped = rows.findAll { r -> r.final_output == 'failed' }.collect { r -> r.pxd }
+        def unchecked = rows.findAll { r -> r.final_output == 'stamped_unchecked' }.collect { r -> r.pxd }
         if (notPass) {
             log.warn(
                 "Final review did not pass for ${notPass.size()} PXD(s): ${notPass.join(', ')}. " + "This is a content outcome, not an infrastructure error. See ${tsv.name} and review reports."
@@ -60,6 +61,13 @@ workflow PIPELINE_COMPLETION {
         if (notStamped) {
             log.warn(
                 "The stamp step failed for ${notStamped.size()} PXD(s): ${notStamped.join(', ')}. " + "Their SDRF passed review but has no final/ folder: the stamped SDRF did not validate, the stamp changed other columns, or the provenance check failed. See the SDRF_STAMP error in the log."
+            )
+        }
+        // Not a failure, even with --exit_on_review_fail: it is what a runner image without the provenance command
+        // (before bigbio/sdrf-skills#244) gives every passing PXD. A provenance command that fails is `failed`.
+        if (unchecked) {
+            log.warn(
+                "No provenance record was written or checked for ${unchecked.size()} PXD(s): ${unchecked.join(', ')}. " + "The runner image's sdrf-tools has no provenance command, so their final/ folder has no ${unchecked.size() == 1 ? 'record' : 'records'}, and a dataset pull request of them needs one."
             )
         }
         if (isTrue(params.exit_on_review_fail) && (notPass || noReview || notStamped)) {

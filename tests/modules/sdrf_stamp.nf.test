@@ -67,4 +67,36 @@ nextflow_process {
             }
         }
     }
+
+    // A record that cannot be copied must stop the task before the stamp entry is appended: the staged link has
+    // the record's name, so the append would write into the upstream task's file. (A directory cannot be copied.)
+    // The task is skipped (errorStrategy 'ignore'), so it has no output.
+    test("a provenance record that cannot be copied fails the task") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def src = file("${outputDir}/src/PXD060757.provenance.json")
+                src.mkdirs()
+                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: src)
+                """
+            }
+        }
+
+        then {
+            def stamped = process.out[0]
+            if (stamped && path(stamped[0].check.toString()).text.startsWith('Skipped')) {
+                // The pinned image without a provenance command never reads the record
+                assert stamped[0].provenance == null
+            }
+            else {
+                assertAll(
+                    { assert !stamped },
+                    { assert process.stdout.any { line -> line.contains('cannot copy the provenance record') } },
+                    { assert path("${outputDir}/src/PXD060757.provenance.json").list().size() == 0 },
+                )
+            }
+        }
+    }
 }

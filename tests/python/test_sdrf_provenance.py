@@ -153,6 +153,28 @@ def test_annotate_starts_the_record_with_the_producer_then_the_review(tmp_path, 
     assert (tmp_path / "work" / "PXD1.provenance.json").exists()
 
 
+def fake_tools(tmp_path, monkeypatch, body):
+    bin_dir = tmp_path / "fake-sdrf-tools"
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "sdrf-tools"
+    fake.write_text(f"#!/bin/sh\n{body}\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+
+def test_supported_tells_a_missing_provenance_command_from_a_broken_one(tmp_path, monkeypatch, capsys):
+    fake_tools(tmp_path, monkeypatch, "echo usage; exit 0")
+    assert sdrf_provenance.main(["supported"]) == 0
+    fake_tools(tmp_path, monkeypatch, "echo \"python -m tools: error: argument command: invalid choice: 'provenance' (choose from check, fix)\" >&2; exit 2")
+    assert sdrf_provenance.main(["supported"]) == 3
+    fake_tools(tmp_path, monkeypatch, "echo 'ModuleNotFoundError: No module named jsonschema' >&2; exit 1")
+    assert sdrf_provenance.main(["supported"]) == 1
+    assert "jsonschema" in capsys.readouterr().err
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert sdrf_provenance.main(["supported"]) == 1
+    assert "does not run" in capsys.readouterr().err
+
+
 def test_import_is_written_by_the_pipeline_as_maintainer(tmp_path, tools):
     assert sdrf_provenance.main(review_args(tmp_path, "import")) == 0
     first = tools()[0]

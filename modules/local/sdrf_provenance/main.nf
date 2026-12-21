@@ -12,9 +12,10 @@ review entry from the review report (a report that sdrf-tools refuses is recorde
 refine that left the SDRF unchanged gets no entry (sdrf-tools refuses it), which the task output says; a
 PASS of that content then addresses the open findings of the earlier reviews. The pipeline writes the
 record from its own parameters, not the agents: the producer model is `annotate_model` (else `model`), the reviewer model `review_model` (else
-`model`), and the version is the pipeline's. An sdrf-tools without the `provenance` command (the runner
-image pinned before bigbio/sdrf-skills#244) writes no record: the task logs a warning and succeeds. So does
-an entry that sdrf-tools refuses; the review flow never waits on a failed record.
+`model`), and the version is the pipeline's. An sdrf-tools without the `provenance` command (the runner image pinned before bigbio/sdrf-skills#244)
+writes no record: the task logs a warning and succeeds. So does an entry that sdrf-tools refuses, and an
+sdrf-tools whose provenance command fails (with an error in the log; SDRF_STAMP then fails on the missing
+record); the review flow never waits on a failed record.
 ----------------------------------------------------------------------------------------
  */
 
@@ -57,13 +58,17 @@ process SDRF_PROVENANCE {
     def reviewer = params.review_model ?: params.model
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     """
-    if sdrf-tools provenance --help > /dev/null 2>&1; then
+    supported=0
+    sdrf_provenance.py supported || supported=\$?
+    if [ \$supported -eq 0 ]; then
         sdrf_provenance.py review ${pxd} --step ${step} --sdrf ${sdrf} --manifest ${manifest} --review ${review} \\
             ${provenance ? "--record ${provenance}" : ''} ${previous ? "--previous ${previous}" : ''} ${baseline ? "--baseline ${baseline}" : ''} \\
             --producer-model '${producer}' --reviewer-model '${reviewer}' --version '${workflow.manifest.version}' \\
             || echo "WARNING: ${pxd}: the provenance record could not be written (see above); later steps of ${pxd} record nothing" >&2
-    else
+    elif [ \$supported -eq 3 ]; then
         echo "WARNING: ${pxd}: the sdrf-tools of this image has no provenance command, so no provenance record is written (bigbio/sdrf-skills#244 is not in the image yet)" >&2
+    else
+        echo "ERROR: ${pxd}: the provenance command of sdrf-tools fails (see above), so no provenance record is written; the stamp step of ${pxd} will fail" >&2
     fi
     """
 }

@@ -5,6 +5,7 @@ usage:
   sdrf_provenance.py review PXD --step STEP --sdrf SDRF --manifest MANIFEST --review REPORT
                      [--record RECORD] [--previous SDRF] [--baseline SDRF]
                      --producer-model MODEL --reviewer-model MODEL --version VERSION
+  sdrf_provenance.py supported
   sdrf_provenance.py stamp-check BEFORE AFTER
   sdrf_provenance.py stamp PXD --before BEFORE --sdrf SDRF --manifest MANIFEST --version VERSION
 
@@ -43,6 +44,11 @@ reason and the report's own verdict. `provenance check --require-review` then fa
 passes. Exits 1 and writes no record when an entry cannot be written, or for `revise` without a RECORD;
 the process logs a warning and carries on.
 
+`supported` says whether the sdrf-tools on PATH has the `provenance` command: exit 0 when
+`sdrf-tools provenance --help` works, 3 when sdrf-tools does not know the command (an image that predates
+it), and 1 when the command is there but fails, or sdrf-tools does not run at all: a broken verifier is
+not an older one.
+
 `stamp-check` compares the SDRF before and after bin/sdrf_stamp.py. It prints the changed columns and the
 number of changed cells as JSON ({"columns": [...], "cells_changed": n}) and exits 1 when the stamp changed
 anything but `source name` and `comment[sdrf annotation tool]`, or the number of rows. Cells are compared
@@ -73,6 +79,26 @@ STAMP_COLUMNS = {"source name", "comment[sdrf annotation tool]"}
 
 class ProvenanceError(Exception):
     """An entry could not be written."""
+
+
+# --- supported ------------------------------------------------------------------------------------
+
+
+def supported():
+    """0: sdrf-tools has the provenance command; 3: it does not know it; 1: it is there but fails."""
+    try:
+        done = subprocess.run(["sdrf-tools", "provenance", "--help"], capture_output=True, text=True)
+    except OSError as e:
+        print(f"ERROR: sdrf-tools does not run: {e}", file=sys.stderr)
+        return 1
+    if done.returncode == 0:
+        return 0
+    message = (done.stderr or done.stdout).strip()
+    if "invalid choice: 'provenance'" in message:
+        print("sdrf-tools has no provenance command (an image before bigbio/sdrf-skills#244)", file=sys.stderr)
+        return 3
+    print(f"ERROR: `sdrf-tools provenance --help` failed (exit status {done.returncode}):\n{message}", file=sys.stderr)
+    return 1
 
 
 # --- stamp-check ----------------------------------------------------------------------------------
@@ -340,6 +366,7 @@ def main(argv=None):
     r.add_argument("--producer-model", required=True)
     r.add_argument("--reviewer-model", required=True)
     r.add_argument("--version", required=True)
+    sub.add_parser("supported")
     s = sub.add_parser("stamp-check")
     s.add_argument("before")
     s.add_argument("after")
@@ -351,6 +378,8 @@ def main(argv=None):
     t.add_argument("--version", required=True)
     args = parser.parse_args(argv)
 
+    if args.command == "supported":
+        return supported()
     if args.command == "stamp-check":
         changes, problems = stamp_changes(args.before, args.after)
         if problems:
