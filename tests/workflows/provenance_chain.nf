@@ -18,7 +18,7 @@ workflow PROVENANCE_CHAIN {
 
     main:
     ch_sdrf = LF_LINE_ENDINGS(ch_annotated).sdrf
-    ch_record = SDRF_PROVENANCE(ch_sdrf.map { r -> record(pxd: r.pxd, step: 'annotate', sdrf: r.sdrf, manifest: r.manifest, review: r.review, provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: null) })
+    ch_record = SDRF_PROVENANCE(ch_sdrf.map { r -> record(pxd: r.pxd, step: 'annotate', sdrf: r.sdrf, manifest: r.manifest, review: r.review, provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: null, reviewer_model: 'test/model-b', reviewer_effort: null) })
     ch_final = SDRF_STAMP(ch_sdrf.join(ch_record, by: 'pxd').map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance, base_sdrf: null, base_record: null) })
 
     emit:

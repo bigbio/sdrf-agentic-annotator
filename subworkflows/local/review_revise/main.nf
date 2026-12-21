@@ -29,7 +29,7 @@ workflow REVIEW_REVISE {
     SCORE_SDRF(ch_sdrf)
     // The record starts with how the SDRF came about (an existing SDRF can bring its record along)
     ch_provenance = SDRF_PROVENANCE(
-        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_sdrf.map { r -> record(pxd: r.pxd, step: r.origin, provenance: r.provenance, previous: null, baseline: r.baseline, producer_model: stageModel('annotate'), producer_effort: stageEffort('annotate')) }, by: 'pxd')
+        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_sdrf.map { r -> record(pxd: r.pxd, step: r.origin, provenance: r.provenance, previous: null, baseline: r.baseline, producer_model: stageModel('annotate'), producer_effort: stageEffort('annotate'), reviewer_model: stageModel('review'), reviewer_effort: stageEffort('review')) }, by: 'pxd')
     )
     ch_reviewed = SCORE_SDRF.out.review.join(ch_provenance, by: 'pxd')
     ch_evidence = ch_sdrf.map { r -> record(pxd: r.pxd, evidence: r.evidence) }

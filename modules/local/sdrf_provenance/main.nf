@@ -13,7 +13,10 @@ refine that left the SDRF unchanged gets no entry (sdrf-tools refuses it), which
 PASS of that content then addresses the open findings of the earlier reviews. The pipeline writes the
 record from its own parameters, not the agents: the producer model and effort are those of the agent stage
 that produced the SDRF (`producer_model`, `producer_effort`: stageModel and stageEffort of annotate, revise or
-revise_2), the reviewer's those of the review stage, and the version is the pipeline's. `verdict` is the
+revise_2), the reviewer's those of the review stage (`reviewer_model`, `reviewer_effort`), and the version is
+the pipeline's. These are the settings of conf/base.config for those stages (tests/functions/stage_config.nf.test
+keeps the two in step), not values the agent runtime reports: a user config that sets another model for an
+agent process is not seen here. `verdict` is the
 verdict of the review entry (PASS or FAIL; empty when no record was written): the pipeline routes and
 summarises the review by it, so a PASS report that sdrf-tools refused counts as the FAIL the record says.
 `refusal` is why sdrf-tools refused the report (empty otherwise): the revise agent is told it.
@@ -41,7 +44,9 @@ process SDRF_PROVENANCE {
         previous: Path?,
         baseline: Path?,
         producer_model: String,
-        producer_effort: String?
+        producer_effort: String?,
+        reviewer_model: String,
+        reviewer_effort: String?
     )
 
     stage:
@@ -63,9 +68,6 @@ process SDRF_PROVENANCE {
     tuple(task.process, 'container', task.container) >> 'versions'
 
     script:
-    // The review stage as conf/base.config routes SDRF_REVIEW (stageModel and stageEffort of `review`)
-    def reviewer = params.review_model ?: params.model
-    def reviewerEffort = params.review_effort
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     """
     RECORDED_VERDICT=''
@@ -76,7 +78,7 @@ process SDRF_PROVENANCE {
         sdrf_provenance.py review ${pxd} --step ${step} --sdrf ${sdrf} --manifest ${manifest} --review ${review} \\
             ${provenance ? "--record ${provenance}" : ''} ${previous ? "--previous ${previous}" : ''} ${baseline ? "--baseline ${baseline}" : ''} \\
             --producer-model '${producer_model}' ${producer_effort ? "--producer-effort '${producer_effort}'" : ''} \\
-            --reviewer-model '${reviewer}' ${reviewerEffort ? "--reviewer-effort '${reviewerEffort}'" : ''} --version '${workflow.manifest.version}' \\
+            --reviewer-model '${reviewer_model}' ${reviewer_effort ? "--reviewer-effort '${reviewer_effort}'" : ''} --version '${workflow.manifest.version}' \\
             || echo "WARNING: ${pxd}: the provenance record could not be written (see above); later steps of ${pxd} record nothing" >&2
         RECORDED_VERDICT=\$(cat recorded_verdict.txt 2> /dev/null || true)
         RECORDED_REFUSAL=\$(cat recorded_refusal.txt 2> /dev/null || true)

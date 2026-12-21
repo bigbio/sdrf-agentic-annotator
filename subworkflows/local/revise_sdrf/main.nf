@@ -26,7 +26,7 @@ workflow REVISE_SDRF {
     ch_revised = LF_LINE_ENDINGS(SDRF_REVISE(ch_failed)).sdrf
     SCORE_SDRF(ch_revised.join(ch_failed.map { r -> record(pxd: r.pxd, evidence: r.evidence) }, by: 'pxd'))
     ch_record = SDRF_PROVENANCE(
-        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_failed.map { r -> record(pxd: r.pxd, step: 'revise', previous: r.sdrf, baseline: null, producer_model: stageModel(stage), producer_effort: stageEffort(stage)) }, by: 'pxd').join(ch_provenance, by: 'pxd')
+        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_failed.map { r -> record(pxd: r.pxd, step: 'revise', previous: r.sdrf, baseline: null, producer_model: stageModel(stage), producer_effort: stageEffort(stage), reviewer_model: stageModel('review'), reviewer_effort: stageEffort('review')) }, by: 'pxd').join(ch_provenance, by: 'pxd')
     )
 
     emit:

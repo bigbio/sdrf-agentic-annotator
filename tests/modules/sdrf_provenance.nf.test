@@ -10,15 +10,10 @@ nextflow_process {
     test("an annotated SDRF gets an annotate and a review entry, or no record without the provenance command") {
 
         when {
-            params {
-                model = 'test/model-a'
-                review_model = 'test/model-b'
-                review_effort = 'low'
-            }
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: 'high')
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: 'high', reviewer_model: 'test/model-b', reviewer_effort: 'low')
                 """
             }
         }
@@ -49,7 +44,7 @@ nextflow_process {
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review_other_digest.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: null)
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review_other_digest.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: null, reviewer_model: 'test/model-b', reviewer_effort: null)
                 """
             }
         }

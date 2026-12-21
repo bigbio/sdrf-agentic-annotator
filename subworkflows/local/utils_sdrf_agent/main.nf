@@ -517,9 +517,10 @@ def checkCrossFamilyReview() {
     }
 }
 
-// The model of an agent stage as conf/base.config routes it (keep the two in step): `annotate` (SDRF_ANNOTATE and
-// SDRF_REFINE), `review` (SDRF_REVIEW), `revise` (SDRF_REVISE of round 1, after a FAIL or an escalation) and
-// `revise_2` (SDRF_REVISE of round 2). The provenance record names it as the model of the stage's entry.
+// The model of an agent stage as conf/base.config routes it: `annotate` (SDRF_ANNOTATE and SDRF_REFINE), `review`
+// (SDRF_REVIEW), `revise` (SDRF_REVISE of round 1, after a FAIL or an escalation) and `revise_2` (SDRF_REVISE of
+// round 2). The provenance record names it as the model of the stage's entry. tests/functions/stage_config.nf.test
+// fails when this and conf/base.config differ.
 def stageModel(stage) {
     def annotate = params.annotate_model ?: params.model
     def escalate = params.escalate_model ?: annotate
