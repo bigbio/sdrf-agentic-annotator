@@ -66,6 +66,7 @@ workflow REVIEW_REVISE {
             .filter { r -> r.escalate }
             .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason == 'review_refused' ? refusedTrigger(r.refusal) : r.trigger_reason) }
             .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, evidence: r.evidence) }, by: 'pxd')
+            .join(SCORE_SDRF.out.checks, by: 'pxd')
         REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, 'revise')
         ch_review_1 = REVISE_ROUND_1.out.review
         ch_revised = ch_revised.mix(REVISE_ROUND_1.out.revised.map { r -> revisedOutputs(r, 'revised') })
@@ -92,6 +93,12 @@ workflow REVIEW_REVISE {
                     def src = (st == 'revised' && rev1 != null) ? rev1 : ini
                     tuple(pxd, record(pxd: pxd, sdrf: src.sdrf, manifest: src.manifest, samples: src.samples, technical: src.technical))
                 }
+            // The checks (and pattern cards) of the SDRF that round 2 revises: the round 1 SDRF, or the initial one on fallback
+            ch_checks_2 = SCORE_SDRF.out.checks
+                .map { r -> tuple(r.pxd, r) }
+                .join(REVISE_ROUND_1.out.checks.map { r -> tuple(r.pxd, r) }, remainder: true)
+                .join(ch_guarded_1_meta.map { g -> tuple(g.chosen.pxd, g.stage) })
+                .map { _pxd, c0, c1, st -> (st == 'revised' && c1 != null) ? c1 : c0 }
             ch_failed_2 = ch_guarded_1
                 .filter { r -> verdictOf(r).verdict != 'PASS' }
                 .map { r -> tuple(r.pxd, record(pxd: r.pxd, review: r.review, trigger_reason: verdictOf(r).refused ? refusedTrigger(refusalOf(r)) : 'fail_round_2')) }
@@ -108,6 +115,7 @@ workflow REVIEW_REVISE {
                     )
                 }
                 .join(ch_evidence, by: 'pxd')
+                .join(ch_checks_2, by: 'pxd')
             // Round 2 revises the SDRF of the stage the guard chose (revised, or initial on fallback): continue that stage's record
             REVISE_ROUND_2(ch_failed_2, ch_guarded_1.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, 'revise_2')
             ch_review_2 = REVISE_ROUND_2.out.review

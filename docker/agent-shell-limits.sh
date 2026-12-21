@@ -10,7 +10,9 @@ if [ -z "${SDRF_SHELL_LIMITED:-}" ] && [ -n "${BASH_EXECUTION_STRING:-}" ] \
     export SDRF_SHELL_LIMITED=1
     __cpu=${AGENT_CPU_SECONDS:-900}
     __wall=${AGENT_WALL_SECONDS:-2700}
-    ulimit -t "$__cpu"
+    # Soft limit below the hard one: at the soft limit Linux sends SIGXCPU (exit 152, reported as a CPU stop);
+    # with equal limits it sends SIGKILL (137), which reads as a wall-clock stop.
+    ulimit -H -t "$((__cpu + 10))" 2>/dev/null; ulimit -S -t "$__cpu"
     timeout --kill-after=10 "$__wall" "${SDRF_SHELL_INNER:-/bin/bash}" -c "$BASH_EXECUTION_STRING"
     __rc=$?
     __hint="Do not write your own parser for a file format: for a PDF run 'pdftotext -layout <file.pdf> <out.txt>'. Break long work into smaller commands, and read only the head of a large file."

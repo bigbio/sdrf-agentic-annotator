@@ -17,7 +17,7 @@ include { stageModel ; stageEffort } from '../utils_sdrf_agent'
 
 workflow REVISE_SDRF {
     take:
-    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence, trigger_reason (last four optional)
+    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence, trigger_reason, checks, patterns (all but the first four optional)
     ch_provenance // records: pxd, provenance (the record of the failed review, or null)
     stage // string: 'revise' (round 1) or 'revise_2' (round 2), the agent stage that revised the SDRF
 
@@ -32,4 +32,5 @@ workflow REVISE_SDRF {
     emit:
     revised = ch_revised // records: SDRF_REVISE output
     review = SCORE_SDRF.out.review.join(ch_record, by: 'pxd') // records: pxd, sdrf, manifest, coverage, review, provenance, verdict
+    checks = SCORE_SDRF.out.checks // records: pxd, checks, patterns of the revised SDRF
 }
