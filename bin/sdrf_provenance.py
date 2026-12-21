@@ -20,10 +20,16 @@ step that produced the reviewed SDRF, then the review entry. STEP is how the SDR
             published record of BASELINE) whose last sha256_after is the digest of BASELINE, RECORD is
             continued instead and gets no import entry, so the record starts with the published entries
             as dataset CI requires (`--base-record`); any other RECORD is set aside with a warning.
+            A refined SDRF that is BASELINE unchanged gets no annotate entry (sdrf-tools refuses an
+            entry diffed from its own content).
   revise    RECORD continued: a revise entry with the cells changed from PREVIOUS (the SDRF that the
-            last review covered). It addresses every finding of that review without a resolution: the
-            revise agent says what it did per finding only in prose (revision.md), so the record says
-            that each finding was acted on, never that it was fixed.
+            last review covered). It addresses every open finding of the reviews of PREVIOUS without a
+            resolution: the revise agent says what it did per finding only in prose (revision.md), so
+            the record says that each finding was acted on, never that it was fixed. A revise that left
+            the SDRF as the record ends gets no entry (sdrf-tools refuses a changing step that changed
+            nothing): only the review is appended, and when it is a PASS it addresses those findings
+            instead (the same content passed an independent review); after a FAIL they stay open for
+            the next revise.
 
 The review entry takes the verdict, independence and findings from the report (`--review-report`). A
 report in a markdown code fence (which readReview accepts) is unwrapped into review_report.json and passed
@@ -166,33 +172,67 @@ def report_findings(report):
     return result
 
 
-def last_review(record_path):
-    """(index, number of findings) of the last review entry of a record, or None."""
-    entries = json.loads(Path(record_path).read_text(encoding="utf-8")).get("entries") or []
+def open_findings(record_path, version):
+    """ENTRY:FINDING of the open findings of this pipeline's reviews of the content the record ends with.
+
+    These are the reviews after the last entry that changed the content (more than one when a revise
+    changed nothing and so got no entry), by REVIEWER of this pipeline version: earlier reviews of a
+    published record are not this run's to act on. A finding that a later entry addresses is left out."""
+    entries = json.loads(Path(record_path).read_text(encoding="utf-8-sig")).get("entries") or []
+    addressed = {(a.get("entry"), a.get("finding")) for e in entries for a in e.get("addresses", [])}
+    result = []
     for entry in reversed(entries):
-        if entry.get("step") == "review":
-            return entry["index"], len(entry.get("review", {}).get("findings", []))
-    return None
+        if entry.get("step") != "review":
+            break
+        actor = entry.get("actor", {})
+        if actor.get("name") != REVIEWER or actor.get("version") != version:
+            break
+        findings = entry.get("review", {}).get("findings", [])
+        for k, finding in enumerate(findings):
+            if finding.get("resolution", "open") == "open" and not {(entry["index"], k), (entry["index"], finding.get("id"))} & addressed:
+                result.append(f"{entry['index']}:{k}")
+    return sorted(result, key=lambda a: tuple(map(int, a.split(":"))))
+
+
+def last_digest(record_path):
+    """The sha256_after of the last entry of a record, or None."""
+    entries = json.loads(Path(record_path).read_text(encoding="utf-8-sig")).get("entries") or []
+    return entries[-1].get("sha256_after") if entries and isinstance(entries[-1], dict) else None
 
 
 def refusal(error):
     return str(error).removeprefix("error: ").splitlines()[0]
 
 
-def append_review(args, record, actor):
-    report_args = ["--step", "review", *actor, "--evidence", args.manifest]
+def append_review(args, record, actor, unchanged=False):
+    """The review entry. After a revise that changed nothing (`unchanged`), a PASS addresses the open
+    findings of the earlier reviews of the same content, which no revise entry could address."""
+    report = read_report(args.review)
+    addresses = []
+    if unchanged and report is not None and str(report.get("verdict", "")).strip().upper() == "PASS":
+        addresses = open_findings(record, args.version)
+    extra = []
+    if addresses:
+        entries = sorted({a.split(":")[0] for a in addresses}, key=int)
+        extra = ["--addresses", *addresses]
+        print(f"{args.pxd}: the review passed the SDRF that the revise left unchanged; it addresses the open "
+              f"findings of entries[{', '.join(entries)}]")
+    unchanged_note = (f"the revise before this review changed nothing (see {args.pxd}.revision.md); this PASS of the "
+                      "same content addresses the open findings of the earlier reviews of it") if addresses else None
+    report_args = ["--step", "review", *actor, "--evidence", args.manifest, *extra]
     try:
-        append(args.sdrf, record, *report_args, "--review-report", args.review)
+        append(args.sdrf, record, *report_args, "--review-report", args.review, *(["--note", unchanged_note] if unchanged_note else []))
         return
     except ProvenanceError as e:
         reason = refusal(e)
-    report = read_report(args.review)
     raw = Path(args.review).read_text(encoding="utf-8-sig", errors="replace").strip()
     if report is not None and raw.startswith("```"):
         # readReview accepts a fenced report: pass the JSON inside, so that sdrf-tools still checks it
         plain = Path("review_report.json")
         plain.write_text(report_text(args.review) + "\n", encoding="utf-8")
         note = f"report_sha256 is the digest of the JSON inside the code fence of {Path(args.review).name}"
+        if unchanged_note:
+            note += "; " + unchanged_note
         try:
             append(args.sdrf, record, *report_args, "--review-report", plain, "--note", note)
             return
@@ -227,6 +267,7 @@ def review(args):
     pipeline = ["--actor-kind", "pipeline", "--actor-name", PIPELINE, "--role", "maintainer", "--version", args.version]
     reviewer = ["--actor-kind", "agent", "--actor-name", REVIEWER, "--role", "reviewer", "--model", args.reviewer_model, "--version", args.version]
     step = args.step
+    unchanged = False
     # Read the earlier record before writing ours: it can be staged under the same name, as a link
     earlier = Path(args.record).read_bytes() if args.record else None
     record.unlink(missing_ok=True)
@@ -235,9 +276,13 @@ def review(args):
     if step == "revise":
         if not record.exists():
             raise ProvenanceError("no record from the earlier review to continue")
-        reviewed = last_review(record)
-        addresses = [f"{reviewed[0]}:{k}" for k in range(reviewed[1])] if reviewed else []
-        append(args.sdrf, record, "--step", "revise", *producer, "--diff-from", args.previous, "--evidence", args.manifest, *(["--addresses", *addresses] if addresses else []))
+        unchanged = last_digest(record) == digest(args.sdrf)
+        if unchanged:
+            # sdrf-tools refuses a revise that changed nothing; the review below covers the same content
+            print(f"{args.pxd}: the revise changed nothing in the SDRF; no revise entry")
+        else:
+            addresses = open_findings(record, args.version)
+            append(args.sdrf, record, "--step", "revise", *producer, "--diff-from", args.previous, "--evidence", args.manifest, *(["--addresses", *addresses] if addresses else []))
     elif step == "refine":
         if not args.baseline:
             raise ProvenanceError("--step refine needs --baseline")
@@ -251,14 +296,18 @@ def review(args):
                 record.unlink()
             if not record.exists():
                 append(base, record, "--step", "import", *pipeline, "--dataset", args.pxd, "--note", "the existing SDRF that refine mode starts from")
-            append(args.sdrf, record, "--step", "annotate", *producer, "--diff-from", base, "--evidence", args.manifest, "--note", "refine mode: the existing SDRF re-annotated (existing annotation: fix)")
+            if digest(args.sdrf) == digest(base):
+                # sdrf-tools refuses an annotate entry diffed from its own content
+                print(f"{args.pxd}: the refined SDRF is the existing SDRF unchanged; no annotate entry")
+            else:
+                append(args.sdrf, record, "--step", "annotate", *producer, "--diff-from", base, "--evidence", args.manifest, "--note", "refine mode: the existing SDRF re-annotated (existing annotation: fix)")
     elif record.exists():
         raise ProvenanceError(f"--record continues a record only with --step revise or refine, not {step}")
     elif step == "annotate":
         append(args.sdrf, record, "--step", "annotate", *producer, "--evidence", args.manifest)
     elif step == "import":
         append(args.sdrf, record, "--step", "import", *pipeline, "--evidence", args.manifest, "--note", "existing SDRF reviewed by the pipeline as it is (--review_existing)")
-    append_review(args, record, reviewer)
+    append_review(args, record, reviewer, unchanged)
 
 
 def stamp(args):

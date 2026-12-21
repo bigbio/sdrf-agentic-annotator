@@ -8,8 +8,10 @@ A plain (non-agent) process that runs after each SDRF_REVIEW. bin/sdrf_provenanc
 `sdrf-tools provenance append`, the entry of the step that produced the reviewed SDRF (`step`: annotate
 or import for a new record; refine, which continues `provenance`, the published record of the existing SDRF,
 when it ends with that SDRF; revise to continue `provenance`, the record of the earlier review), then the
-review entry from the review report (a report that sdrf-tools refuses is recorded as a FAIL). The pipeline writes the record from its own parameters, not the
-agents: the producer model is `annotate_model` (else `model`), the reviewer model `review_model` (else
+review entry from the review report (a report that sdrf-tools refuses is recorded as a FAIL). A revise or
+refine that left the SDRF unchanged gets no entry (sdrf-tools refuses it), which the task output says; a
+PASS of that content then addresses the open findings of the earlier reviews. The pipeline writes the
+record from its own parameters, not the agents: the producer model is `annotate_model` (else `model`), the reviewer model `review_model` (else
 `model`), and the version is the pipeline's. An sdrf-tools without the `provenance` command (the runner
 image pinned before bigbio/sdrf-skills#244) writes no record: the task logs a warning and succeeds. So does
 an entry that sdrf-tools refuses; the review flow never waits on a failed record.
