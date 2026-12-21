@@ -93,6 +93,30 @@ jobs:
           nextflow secrets set LLM_KEY dummy
           nf-test test --tag unit --verbose
 
+  container:
+    name: Container tests
+    # The plain processes that run in the runner image (the stamp step, the provenance record and its check),
+    # with -profile docker. No agents run, so no API key is needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: nf-core/setup-nextflow@v2
+        with:
+          version: ${{ env.NXF_VER }}
+      - uses: nf-core/setup-nf-test@v1
+        with:
+          version: ${{ env.NFT_VER }}
+      - name: Run nf-test container tests
+        run: |
+          nextflow secrets set LLM_KEY dummy
+          nf-test test --tag container --profile=+docker --verbose
+
   test:
     name: Pipeline test
     # Runs the agents, so it needs a real API key in the repository secret LLM_KEY

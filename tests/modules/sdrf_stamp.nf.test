@@ -37,7 +37,7 @@ nextflow_process {
     }
 
     // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the check is skipped and
-    // says so. With an image that has it, the record gets a stamp entry and `provenance check` passes.
+    // says so. Any other image must have it: the record gets a stamp entry and `provenance check` passes.
     test("the provenance record gets a stamp entry and passes the check, or the check says it was skipped") {
 
         when {
@@ -50,10 +50,13 @@ nextflow_process {
         }
 
         then {
+            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def out = process.out[0][0]
             def check = path(out.check.toString()).text
             assert process.success
-            if (out.provenance == null) {
+            if (pinned) {
+                assert out.provenance == null
                 assert check.startsWith('Skipped: the sdrf-tools of this image has no provenance command')
             }
             else {
@@ -85,9 +88,12 @@ nextflow_process {
         }
 
         then {
+            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def stamped = process.out[0]
-            if (stamped && path(stamped[0].check.toString()).text.startsWith('Skipped')) {
+            if (pinned) {
                 // The pinned image without a provenance command never reads the record
+                assert stamped && path(stamped[0].check.toString()).text.startsWith('Skipped')
                 assert stamped[0].provenance == null
             }
             else {
@@ -117,10 +123,13 @@ nextflow_process {
         }
 
         then {
+            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def stamped = process.out[0].collectEntries { r -> [(r.pxd): r] }
             assert stamped['PXD060757']
             def check = path(stamped['PXD060757'].check.toString()).text
-            if (check.startsWith('Skipped')) {
+            if (pinned) {
+                assert check.startsWith('Skipped')
                 assert stamped['PXD060758']
             }
             else {
