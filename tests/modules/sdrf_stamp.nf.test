@@ -7,27 +7,64 @@ nextflow_process {
 
     // The input is staged as a symlink named <pxd>.sdrf.tsv, the same name as the output. Writing the
     // output through that link rewrote the source SDRF (e.g. an existing annotation in review-existing
-    // mode, while other runs were reading it).
-    test("stamping does not change the input SDRF") {
+    // mode, while other runs were reading it). The evidence manifest and the provenance record are staged
+    // the same way.
+    test("stamping does not change the input SDRF, manifest or provenance record") {
 
         when {
             process {
                 """
-                def src = file("${outputDir}/src/PXD060757.sdrf.tsv")
-                src.parent.mkdirs()
-                file("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv").copyTo(src)
-                input[0] = record(pxd: 'PXD060757', sdrf: src)
+                def src = file("${outputDir}/src")
+                src.mkdirs()
+                ['sdrf.tsv', 'evidence.json', 'provenance.json'].each { ext -> file("${projectDir}/tests/data/stamp/PXD060757.\${ext}").copyTo(src.resolve("PXD060757.\${ext}")) }
+                input[0] = record(pxd: 'PXD060757', sdrf: src.resolve('PXD060757.sdrf.tsv'), manifest: src.resolve('PXD060757.evidence.json'), provenance: src.resolve('PXD060757.provenance.json'))
                 """
             }
         }
 
         then {
-            def original = path("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv").text
+            def data = "${projectDir}/tests/data/stamp"
+            def out = process.out[0][0]
             assertAll(
                 { assert process.success },
-                { assert path("${outputDir}/src/PXD060757.sdrf.tsv").text == original },
-                { assert path(process.out[0][0].sdrf.toString()).text.contains('NT=sdrf-agentic-annotator') }
+                { assert path("${outputDir}/src/PXD060757.sdrf.tsv").text == path("${data}/PXD060757.sdrf.tsv").text },
+                { assert path("${outputDir}/src/PXD060757.provenance.json").text == path("${data}/PXD060757.provenance.json").text },
+                { assert path(out.sdrf.toString()).text.contains('NT=sdrf-agentic-annotator') },
+                // the evidence manifest is published as it is: its digest is the reviewed content's
+                { assert path(out.manifest.toString()).text == path("${data}/PXD060757.evidence.json").text },
             )
+        }
+    }
+
+    // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the check is skipped and
+    // says so. With an image that has it, the record gets a stamp entry and `provenance check` passes.
+    test("the provenance record gets a stamp entry and passes the check, or the check says it was skipped") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"))
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0][0]
+            def check = path(out.check.toString()).text
+            assert process.success
+            if (out.provenance == null) {
+                assert check.startsWith('Skipped: the sdrf-tools of this image has no provenance command')
+            }
+            else {
+                def entries = path(out.provenance.toString()).json.entries
+                assertAll(
+                    { assert check.contains(': OK') },
+                    { assert entries*.step == ['annotate', 'review', 'stamp'] },
+                    { assert entries[2].actor.name == 'sdrf-agentic-annotator' && entries[2].actor.role == 'maintainer' },
+                    { assert entries[2].changes.columns == ['source name', 'comment[sdrf annotation tool]'] },
+                )
+            }
         }
     }
 }

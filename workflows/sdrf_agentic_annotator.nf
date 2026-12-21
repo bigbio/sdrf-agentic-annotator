@@ -14,7 +14,8 @@ include { SCORE_SDRF as SCORE_BASELINE } from '../subworkflows/local/score_sdrf'
 include { REVIEW_REVISE } from '../subworkflows/local/review_revise'
 include { SUMMARISE_REVIEWS } from '../subworkflows/local/summarise_reviews'
 include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
-include { existingSdrf ; isTrue ; qcFiles ; readDeliverable ; readReview ; softwareVersionsToYAML } from '../subworkflows/local/utils_sdrf_agent'
+include { FINAL_STATUS } from '../subworkflows/local/final_status'
+include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; readReview ; softwareVersionsToYAML } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -39,7 +40,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     ch_revised = channel.empty()
     ch_revised_review = channel.empty()
     ch_coverage = channel.empty()
-    ch_final = channel.empty()
+    ch_stamp = channel.empty()
     ch_refine_decision = channel.empty()
     ch_refine_verdict = channel.empty()
 
@@ -52,11 +53,20 @@ workflow SDRF_AGENTIC_ANNOTATOR {
             .map { r -> record(pxd: r.pxd, baseline: r.ref_sdrf) }
         ch_fetched = SDRF_FETCH_BASELINE(ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd })
         // The baseline that is scored and published, and a separate copy for the refine agent
-        ch_frozen = SDRF_FREEZE_BASELINE(ch_has_ref.mix(ch_fetched))
+        ch_frozen = SDRF_FREEZE_BASELINE(ch_has_ref.mix(ch_fetched).map { r -> record(pxd: r.pxd, baseline: r.baseline) })
+        // The published provenance record of the existing SDRF (next to ref_sdrf, or fetched with it), or null
+        ch_base_record = ch_has_ref
+            .map { r -> record(pxd: r.pxd, base_record: publishedRecord(r.baseline)) }
+            .mix(ch_fetched.map { r -> record(pxd: r.pxd, base_record: r.base_record) })
         ch_sdrf = SDRF_REFINE(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) })
 
-        // Refine mode revises the refined SDRF at most once
-        REVIEW_REVISE(ch_sdrf, Math.min(max_rounds, 1))
+        // Refine mode revises the refined SDRF at most once. Its provenance record continues the published
+        // record of the existing SDRF when that ends with it, else starts with an import of the existing SDRF;
+        // then the refine agent's annotate entry (the baseline review is not recorded).
+        REVIEW_REVISE(
+            ch_sdrf.join(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.baseline) }, by: 'pxd').join(ch_base_record, by: 'pxd').map { r -> r + record(origin: 'refine', provenance: r.base_record) },
+            Math.min(max_rounds, 1),
+        )
 
         ch_baseline = ch_sdrf
             .map { r -> record(pxd: r.pxd, manifest: r.baseline_manifest) }
@@ -67,11 +77,12 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_refine_verdict = REFINE_DECISION.out.verdict
         // An accepted refined SDRF is stamped like an annotated one: this pipeline as its annotation tool and
         // its samples named <PXD>-Sample-<n>. An existing SDRF that was kept is not renamed.
-        ch_final = SDRF_STAMP(ch_refine_decision.filter { d -> d.chosen == 'refined' }.map { d -> record(pxd: d.pxd, sdrf: d.sdrf) })
+        ch_stamp = ch_refine_decision.filter { d -> d.chosen == 'refined' }.map { d -> record(pxd: d.pxd, sdrf: d.sdrf, manifest: d.manifest) }.join(REVIEW_REVISE.out.last_review.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, by: 'pxd')
     }
     else if (isTrue(params.review_existing)) {
         // Review an SDRF that is already annotated (the folder of an earlier annotate task, `ref_dir`):
-        // no annotate step; the review, revise and stamp steps are those of annotate mode.
+        // no annotate step; the review, revise and stamp steps are those of annotate mode. The provenance record
+        // starts with an import entry by the pipeline (a <pxd>.provenance.json in ref_dir is not continued).
         ch_sdrf = ch_samplesheet
             .filter { r -> r.ref_dir }
             .map { r -> existingSdrf(r.pxd, r.ref_dir) }
@@ -81,7 +92,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
                 }
                 m.manifest != null
             }
-            .map { m -> record(pxd: m.pxd, sdrf: m.sdrf, manifest: m.manifest, validation: m.validation, report: m.report, samples: m.samples, technical: m.technical, evidence: m.evidence) }
+            .map { m -> record(pxd: m.pxd, sdrf: m.sdrf, manifest: m.manifest, validation: m.validation, report: m.report, samples: m.samples, technical: m.technical, evidence: m.evidence, origin: 'import', provenance: null, baseline: null) }
         REVIEW_REVISE(ch_sdrf, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary
@@ -90,7 +101,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised = REVIEW_REVISE.out.revised
         ch_revised_review = REVIEW_REVISE.out.revised_review
         ch_coverage = REVIEW_REVISE.out.coverage
-        ch_final = SDRF_STAMP(REVIEW_REVISE.out.last_review.filter { r -> readReview(r.review).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf) })
+        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> readReview(r.review).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
     }
     else {
         ch_pxd = ch_samplesheet.map { r -> r.pxd }
@@ -108,7 +119,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
             }.map { r -> record(pxd: r.pxd, prefill: r.prefill, sheet: isTrue(params.sheet) ? r.sheet : null, prefetched: r.prefetched) }
             : ch_pxd.map { pxd -> record(pxd: pxd, prefill: null, sheet: null, prefetched: null) }
         ch_sdrf = SDRF_ANNOTATE(ch_start)
-        REVIEW_REVISE(ch_sdrf, max_rounds)
+        REVIEW_REVISE(ch_sdrf.map { r -> r + record(origin: 'annotate', provenance: null, baseline: null) }, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary
         ch_escalation_summary = SUMMARISE_REVIEWS.out.escalation_summary
@@ -118,8 +129,13 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised_review = REVIEW_REVISE.out.revised_review
         ch_coverage = REVIEW_REVISE.out.coverage
         // The SDRF of a passing last review, with this pipeline named as its annotation tool
-        ch_final = SDRF_STAMP(REVIEW_REVISE.out.last_review.filter { r -> readReview(r.review).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf) })
+        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> readReview(r.review).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
     }
+
+    // The stamped SDRF with its evidence manifest and checked provenance record. A PXD whose stamp task
+    // failed (and was skipped) is `failed` in the summary's final_output column.
+    ch_final = SDRF_STAMP(ch_stamp)
+    ch_summary = FINAL_STATUS(ch_summary, ch_stamp, ch_final).summary
 
     ch_versions = channel.topic('versions')
         .unique()
@@ -135,7 +151,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     revised = ch_revised
     revised_review = ch_revised_review
     coverage = ch_coverage
-    final_sdrf = ch_final // records: pxd, sdrf, validation of each passing SDRF
+    final_sdrf = ch_final // records: pxd, sdrf, validation, names, manifest, provenance, check of each passing SDRF
     refine_decision = ch_refine_decision
     refine_verdict = ch_refine_verdict
     versions = ch_versions // path: software_versions.yml

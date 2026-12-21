@@ -1,0 +1,66 @@
+nextflow_workflow {
+
+    name "The stamp outcome of each PXD in the summary"
+    script "subworkflows/local/final_status/main.nf"
+    workflow "FINAL_STATUS"
+    tag "unit"
+
+    test("stamped, stamped without a provenance command, a failed stamp task, and not stamped") {
+
+        when {
+            workflow {
+                """
+                def data = "${projectDir}/tests/data/final_status"
+                def tsv = file("${outputDir}/in/summary.tsv")
+                tsv.parent.mkdirs()
+                tsv.text = 'pxd\\tinitial_verdict\\tfinal_verdict\\nPXD000001\\tPASS\\tPASS\\nPXD000002\\tFAIL\\tPASS\\nPXD000003\\tPASS\\tLOW_CONF\\nPXD000004\\tFAIL\\tFAIL\\n'
+                input[0] = channel.of(tsv)
+                // PXD000003 was sent to the stamp step, but its task failed
+                input[1] = channel.of(record(pxd: 'PXD000001'), record(pxd: 'PXD000002'), record(pxd: 'PXD000003'))
+                input[2] = channel.of(
+                    record(pxd: 'PXD000001', check: file("\${data}/checked.txt")),
+                    record(pxd: 'PXD000002', check: file("\${data}/skipped.txt")),
+                )
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert path(workflow.out.summary[0]).fileName.toString() == 'summary.tsv' },
+                { assert path(workflow.out.summary[0]).readLines() == [
+                    'pxd\tinitial_verdict\tfinal_verdict\tfinal_output',
+                    'PXD000001\tPASS\tPASS\tstamped',
+                    'PXD000002\tFAIL\tPASS\tstamped_unchecked',
+                    'PXD000003\tPASS\tLOW_CONF\tfailed',
+                    'PXD000004\tFAIL\tFAIL\tnone',
+                ] }
+            )
+        }
+    }
+
+    test("no SDRF sent to the stamp step") {
+
+        when {
+            workflow {
+                """
+                def tsv = file("${outputDir}/in/refine_summary.tsv")
+                tsv.parent.mkdirs()
+                tsv.text = 'pxd\\tchosen\\tfinal_verdict\\nPXD000001\\tbaseline\\tPASS\\n'
+                input[0] = channel.of(tsv)
+                input[1] = channel.empty()
+                input[2] = channel.empty()
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert path(workflow.out.summary[0]).fileName.toString() == 'refine_summary.tsv' },
+                { assert path(workflow.out.summary[0]).readLines() == ['pxd\tchosen\tfinal_verdict\tfinal_output', 'PXD000001\tbaseline\tPASS\tnone'] }
+            )
+        }
+    }
+}

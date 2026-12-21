@@ -6,7 +6,9 @@ SDRF_FETCH_BASELINE - download the existing SDRF for a PXD
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 A plain (non-agent) process. Refine mode uses it when the samplesheet gives no `ref_sdrf`.
 `sdrf-tools curated` lists the SDRFs of the PXD in bigbio/sdrf-annotated-datasets. The
-process downloads <PXD>.sdrf.tsv (or the only listed file) verbatim as <pxd>.baseline.sdrf.tsv.
+process downloads <PXD>.sdrf.tsv (or the only listed file) verbatim as <pxd>.baseline.sdrf.tsv, and its
+provenance record (<stem>.provenance.json next to it), if the dataset has one, as
+<pxd>.baseline.provenance.json: the refined SDRF's record continues it.
 It fails when the PXD has no curated SDRF, or has several and none is <PXD>.sdrf.tsv.
 ----------------------------------------------------------------------------------------
  */
@@ -27,6 +29,7 @@ process SDRF_FETCH_BASELINE {
     record(
         pxd: pxd,
         baseline: file("${pxd}.baseline.sdrf.tsv"),
+        base_record: file("${pxd}.baseline.provenance.json", optional: true),
     )
 
     script:
@@ -57,5 +60,13 @@ process SDRF_FETCH_BASELINE {
         echo "ERROR: \$sdrf did not download as an SDRF table." >&2
         exit 2
     }
+
+    # The published provenance record, if there is one (a 404 is a dataset without a record)
+    code=\$(curl -sSL -o ${pxd}.baseline.provenance.json -w '%{http_code}' "https://raw.githubusercontent.com/bigbio/sdrf-annotated-datasets/HEAD/\${sdrf%.sdrf.tsv}.provenance.json") || exit 2
+    case "\$code" in
+        200) ;;
+        404) rm -f ${pxd}.baseline.provenance.json ;;
+        *) echo "ERROR: downloading the provenance record of \$sdrf returned HTTP \$code." >&2; exit 2 ;;
+    esac
     """
 }

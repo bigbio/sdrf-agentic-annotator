@@ -32,7 +32,10 @@ PXD058436,
 When `ref_sdrf` is empty, `SDRF_FETCH_BASELINE` runs `sdrf-tools curated <PXD>` and downloads
 `<PXD>.sdrf.tsv` from `bigbio/sdrf-annotated-datasets`. If the PXD has only one SDRF with another
 name, it takes that file. The task fails when the PXD has no curated SDRF, or has several and none
-is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases.
+is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases. The provenance record published
+with the SDRF (`<stem>.provenance.json` in the same folder) is fetched too, or taken from next to
+`ref_sdrf`, so that the refined SDRF's record continues it (see
+[output.md](output.md#provenance-record)).
 
 Run it exactly like annotate mode, with `--refine`:
 
@@ -83,7 +86,8 @@ PXD074155,/data/results/run1/PXD074155
 The folder holds `<PXD>.sdrf.tsv` and `<PXD>.evidence.json` (a row without the manifest is skipped
 with a warning), and optionally `<PXD>.validation.txt`, `<PXD>.report.md`, `samples.tsv`,
 `technical.tsv` and `evidence/`. The review, revise and stamp steps are those of annotate mode,
-so a passing SDRF ends in `final/` as usual:
+so a passing SDRF ends in `final/` as usual. Its provenance record starts with an `import` entry by the
+pipeline; a `<PXD>.provenance.json` in the folder is not continued:
 
 ```bash
 nextflow run bigbio/sdrf-agentic-annotator -profile docker \
@@ -315,6 +319,11 @@ singularity build sdrf-agentic-annotator.sif docker://ghcr.io/bigbio/sdrf-agenti
 ```
 
 and point the profile at it, or add the cached pull into the shared cache directory.
+
+The pinned image (sdrf-skills `sha-2425028`) has no `sdrf-tools provenance` command, so the pipeline
+skips its provenance steps with a warning (see [output.md](output.md#provenance-record)). The digest and
+the `SDRF_SKILLS_IMAGE` tag are bumped in a later change, once bigbio/sdrf-skills#244 is merged and its
+image is built; the provenance steps then run without a change to the pipeline.
 
 The skills in `modules/local/*/skills/` must have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile. Nextflow cannot load them from bigbio/sdrf-skills yet (see
