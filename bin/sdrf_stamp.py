@@ -10,7 +10,8 @@ it is added after the last `comment[sdrf template]` column.
 With PXD and NAMES.tsv, the samples are renamed to `<PXD>-Sample-<n>`: every distinct `source name` gets
 the next number in the order it first appears, so rows of one sample (fractions, replicate runs, labels)
 keep one name. NAMES.tsv lists the original name of each sample next to its new name. Nothing else in the
-file changes: cells are read and written as raw TSV fields, so quotes in a cell are kept as they are.
+file changes: cells are read and written as raw TSV fields, so quotes in a cell are kept as they are. Blank
+lines are dropped (sdrf-tools does not read them as rows), and the file is written with LF line endings.
 """
 import csv
 import io
@@ -55,8 +56,9 @@ if __name__ == "__main__":
     src, dst, version = sys.argv[1:4]
     with open(src, newline="") as f:
         text = f.read()
-    # Any line ending (CRLF, or CR alone) is a row break; the stamped file is written with LF
-    rows = list(csv.reader(io.StringIO(text.replace("\r\n", "\n").replace("\r", "\n")), delimiter="\t", quoting=csv.QUOTE_NONE))
+    # Any line ending (CRLF, or CR alone) is a row break; the stamped file is written with LF. Blank lines
+    # are dropped, as sdrf_provenance.py stamp-check and sdrf-tools read the table without them.
+    rows = [row for row in csv.reader(io.StringIO(text.replace("\r\n", "\n").replace("\r", "\n")), delimiter="\t", quoting=csv.QUOTE_NONE) if row]
     rows = stamp(rows, version)
     pairs = []
     if len(sys.argv) > 5:

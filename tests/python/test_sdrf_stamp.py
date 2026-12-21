@@ -75,3 +75,18 @@ def test_a_file_with_cr_line_endings_is_read_row_by_row(tmp_path):
         assert [r[0] for r in rows] == ["source name", "PXD1-Sample-1", "PXD1-Sample-2"] + ([""] if ending else [])
         assert [r[1] for r in rows[1:3]] == ["a.raw", "b.raw"]
         assert dst.read_bytes().endswith(b"\n") == bool(ending)
+
+
+def test_blank_lines_are_dropped_and_do_not_crash_the_stamp(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(sdrf_stamp.__file__)
+    # An LF-CR pair and a trailing blank line both read as an empty row
+    src = tmp_path / "in.tsv"
+    src.write_bytes(b"source name\tcomment[data file]\n\ra\ta.raw\n\nb\tb.raw\n\n")
+    dst = tmp_path / "out.tsv"
+    subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
+    assert dst.read_text() == "source name\tcomment[data file]\tcomment[sdrf annotation tool]\n" \
+        "PXD1-Sample-1\ta.raw\tNT=sdrf-agentic-annotator;VV=v1.0.0\nPXD1-Sample-2\tb.raw\tNT=sdrf-agentic-annotator;VV=v1.0.0\n"
