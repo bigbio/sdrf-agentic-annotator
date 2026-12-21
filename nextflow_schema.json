@@ -136,6 +136,12 @@
                     "fa_icon": "fas fa-microscope",
                     "exists": true
                 },
+                "pattern_cards": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Give the annotate, refine and revise agents the sdrf-skills pattern cards (worked examples of common SDRF patterns) that match each dataset, and name the matching card in the check findings it explains.",
+                    "fa_icon": "fas fa-clone"
+                },
                 "skip_undeliverable": {
                     "type": "boolean",
                     "default": false,

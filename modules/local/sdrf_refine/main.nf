@@ -92,7 +92,8 @@ agent SDRF_REFINE {
     input:
     record(
         pxd: String,
-        baseline: Path
+        baseline: Path,
+        patterns: Path?
     )
 
     output:
@@ -108,6 +109,7 @@ agent SDRF_REFINE {
     """
     Annotate ${pxd}. existing annotation: fix. The existing annotation is ${baseline}: audit
     that file in Step 0.5 instead of the one in bigbio/sdrf-annotated-datasets.
+    ${patterns ? "Read ${patterns} before Step 0.5: it holds worked examples of the patterns that apply to this dataset. Their rows show structure only: never copy their values." : ''}
     An external reviewer runs `sdrf-adversarial-review` in a fresh context (a separate pipeline task).
     Write exactly these files in the working directory:
       - refined/${pxd}.sdrf.tsv            the refined SDRF

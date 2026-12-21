@@ -35,6 +35,20 @@ MIN_CUE = 3
 LIMIT = 8
 
 
+def check_id(kind):
+    """The stable id of a finding kind, as pattern cards name it: design.<kind, hyphenated>."""
+    return "design." + kind.replace("_", "-").replace(" ", "-")
+
+
+def card_note(kind, cards):
+    """' (pattern card: <id>)' when a pattern card explains this kind of finding, else ''."""
+    cid = check_id(kind)
+    return f" (pattern card: {cards[cid]})" if cards and cid in cards else ""
+
+
+CHECK_IDS = frozenset(check_id(k) for k in ("cue", "id_factor", "hollow", "sentinels", "uniform"))
+
+
 def read(sdrf):
     with open(sdrf, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f, delimiter="\t"))
@@ -124,7 +138,8 @@ def problems(sdrf):
     return out
 
 
-def section(sdrf):
+def section(sdrf, cards=None):
+    """The design section of the checks; `cards` maps check ids to pattern card ids (sdrf_patterns.check_map)."""
     found = problems(sdrf)
     out = ["## Experimental design (sdrf_design.py)", ""]
     if not found:
@@ -139,7 +154,7 @@ def section(sdrf):
             "assignment cannot be recovered is `not available`, never the first sample's value.",
             "",
         ]
-    out += [f"- {kind}: {text}" for kind, text in found]
+    out += [f"- {kind}: {text}{card_note(kind, cards)}" for kind, text in found]
     return "\n".join(out) + "\n"
 
 

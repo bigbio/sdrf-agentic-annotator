@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the reviewer's deterministic checks once, before the review agent starts.
 
-usage: sdrf_checks.py SDRF OUT.md [--record pride.json] [--files files.json]
+usage: sdrf_checks.py SDRF OUT.md [--record pride.json] [--files files.json] [--cards PATTERN_CARDS_DIR]
 
 The `sdrf-adversarial-review` skill asks the reviewer to hash the artifact and to run
 `parse_sdrf validate-sdrf` for the active templates, `sdrf-tools check`, `score` and `structure`.
@@ -20,6 +20,7 @@ import sdrf_design
 import sdrf_channel
 import sdrf_identity
 import sdrf_label
+import sdrf_patterns
 
 TIMEOUT = 600
 
@@ -68,7 +69,7 @@ def run_command(cmd):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
-def report(sdrf, record=None, run=run_command, limit=6000, files=None):
+def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir=None):
     sdrf = Path(sdrf)
     out = [
         f"# Deterministic checks of {sdrf.name}",
@@ -88,9 +89,14 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None):
             text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
         out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
     out.append(sdrf_identity.section(sdrf))
-    out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None))
-    out.append(sdrf_channel.section(sdrf))
-    out.append(sdrf_design.section(sdrf))
+    try:
+        cards = sdrf_patterns.check_map(sdrf_patterns.load_cards(cards_dir)[0]) if cards_dir else None
+    except Exception:  # noqa: BLE001 - a malformed card costs the card names, not the checks
+        cards = None
+    kw = {"cards": cards} if cards else {}  # findings name the pattern card that explains them
+    out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None, **kw))
+    out.append(sdrf_channel.section(sdrf, **kw))
+    out.append(sdrf_design.section(sdrf, **kw))
     return "\n".join(out)
 
 
@@ -103,8 +109,11 @@ def main(argv):
     if record and not Path(record).is_file():
         record = None
     files = argv[argv.index("--files") + 1] if "--files" in argv else None
+    cards_dir = argv[argv.index("--cards") + 1] if "--cards" in argv else None
+    if cards_dir and not Path(cards_dir).is_dir():
+        cards_dir = None
     try:
-        text = report(sdrf, record, files=files)
+        text = report(sdrf, record, files=files, cards_dir=cards_dir)
     except Exception as e:  # noqa: BLE001
         text = f"# Deterministic checks\n\nThe checks could not run ({type(e).__name__}: {e}). Run them yourself.\n"
     Path(out).write_text(text)

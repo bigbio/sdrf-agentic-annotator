@@ -227,6 +227,21 @@ annotated corpus (`assets/corpus_index.tsv.gz`, rebuilt with `bin/build_corpus_i
 `<name>.tsv` with `accession`, `label`, `ontology`); without it the sheet uses the sdrf-pipelines caches of the
 runner image (`/opt/cache/sdrf-pipelines/ontologies`). The annotate agent starts from the sheet; the review agent does not see it.
 
+### Pattern cards
+
+With `--pattern_cards true` (default), the agents get the sdrf-skills pattern cards that apply to each dataset:
+short worked examples of the patterns most often written wrong (SILAC labels, reagent sites, protein N-terminal
+acetylation, fractions, factors, replicates, channel maps), each with correct rows from a reviewed dataset, the
+common mistake and why it is wrong. The cards live in the sdrf-skills bundle of the runner image
+(`skills/sdrf-annotate/references/patterns`). `bin/sdrf_patterns.py` matches them without a model, on the label,
+modifications and columns of the SDRF, the PRIDE record's text and quantification methods, the run file names and
+the sheet's search settings, and writes at most 4 cards (6,000 characters):
+
+- annotate: after the evidence sheet (the record, file names and search settings; there is no SDRF yet);
+- refine: SDRF_PATTERNS matches the baseline SDRF and the PRIDE record before SDRF_REFINE;
+- revise: SDRF_COVERAGE matches the SDRF under review, and a check finding that a card explains ends with
+  `(pattern card: <id>)`; the revise agent gets the checks and the cards.
+
 ### Tiered models, reasoning effort and cross-family escalation
 
 Each stage can run a distinct model and thinking effort (`.pi/settings.json` `defaultThinkingLevel`):

@@ -14,7 +14,7 @@ include { SDRF_PROVENANCE } from '../../../modules/local/sdrf_provenance'
 
 workflow REVISE_SDRF {
     take:
-    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence, trigger_reason (last four optional)
+    ch_failed // records: pxd, sdrf, manifest, review, samples, technical, evidence, trigger_reason, checks, patterns (all but the first four optional)
     ch_provenance // records: pxd, provenance (the record of the failed review, or null)
 
     main:
@@ -27,4 +27,5 @@ workflow REVISE_SDRF {
     emit:
     revised = ch_revised // records: SDRF_REVISE output
     review = SCORE_SDRF.out.review.join(ch_record, by: 'pxd') // records: pxd, sdrf, manifest, coverage, review, provenance
+    checks = SCORE_SDRF.out.checks // records: pxd, checks, patterns of the revised SDRF
 }
