@@ -40,4 +40,27 @@ nextflow_function {
             assert function.result == false
         }
     }
+
+    test("the final/ folder of an earlier run is deleted with its files") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000003/final")
+                dir.mkdirs()
+                dir.resolve('PXD000003.sdrf.tsv').text = 'source name\\n'
+                dir.resolve('PXD000003.provenance.json').text = '{"entries": []}'
+                file("${outputDir}/out/PXD000003/PXD000003.review.json").text = '{}'
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000003/final'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == true
+            assert !path("${outputDir}/out/PXD000003/final").exists()
+            assert path("${outputDir}/out/PXD000003/PXD000003.review.json").exists()
+        }
+    }
 }

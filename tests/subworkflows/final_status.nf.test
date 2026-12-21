@@ -35,7 +35,9 @@ nextflow_workflow {
                     'PXD000002\tFAIL\tPASS\tstamped_unchecked',
                     'PXD000003\tPASS\tLOW_CONF\tfailed',
                     'PXD000004\tFAIL\tFAIL\tnone',
-                ] }
+                ] },
+                // the outcome of each PXD, so a final/ folder of an earlier run can be retired
+                { assert workflow.out.outcome.collectEntries { r -> [(r.pxd): r.final_output] } == [PXD000001: 'stamped', PXD000002: 'stamped_unchecked', PXD000003: 'failed', PXD000004: 'none'] },
             )
         }
     }

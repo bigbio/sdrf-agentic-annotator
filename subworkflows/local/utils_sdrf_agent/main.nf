@@ -566,6 +566,21 @@ def retireStaleRecord(outdir, rel) {
     return f.delete()
 }
 
+// Delete the folder <outdir>/<rel> (a PXD's final/) that an earlier run published, when this run's summary says the
+// PXD has no final output (final_output `failed` or `none`): its files would contradict the summary, and a dataset PR
+// made from them would carry an SDRF that this run did not pass. Returns whether a folder was deleted.
+def retireStaleFolder(outdir, rel) {
+    if (!outdir) {
+        return false
+    }
+    def f = file(outdir as String).resolve(rel as String)
+    if (!f.exists()) {
+        return false
+    }
+    log.warn("Deleted ${f}: an earlier run published it, and this run has no final output for this PXD (see final_output in the summary)")
+    return f.deleteDir()
+}
+
 // final_output of a stamped SDRF, from its <pxd>.provenance_check.txt: `stamped_unchecked` when the image's
 // sdrf-tools has no provenance command (the check file says it was skipped), else `stamped`
 def finalOutput(check) {

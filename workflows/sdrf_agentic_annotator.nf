@@ -17,7 +17,7 @@ include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
 include { LF_LINE_ENDINGS as LF_BASELINE } from '../subworkflows/local/lf_line_endings'
 include { LF_LINE_ENDINGS as LF_AGENT } from '../subworkflows/local/lf_line_endings'
-include { baseRecordProblem ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
+include { baseRecordProblem ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleFolder ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -158,11 +158,25 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     // The stamped SDRF with its evidence manifest and checked provenance record. A PXD whose stamp task
     // failed (and was skipped) is `failed` in the summary's final_output column.
     ch_final = SDRF_STAMP(ch_stamp)
-    // Where this run publishes no record, delete the record of an earlier run in the same --outdir
+    FINAL_STATUS(ch_summary, ch_stamp, ch_final)
+    ch_summary = FINAL_STATUS.out.summary
+
+    // An earlier run in the same --outdir can have left a provenance record (or a final/ folder) next to files that
+    // this run replaces. Where this run publishes files without a record, the old record is deleted: in final/ ...
     ch_final.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/final/${r.pxd}.provenance.json") }
-    ch_reviewed.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/${r.pxd}.provenance.json") }
-    ch_revised_review.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/${r.dir}/${r.pxd}.provenance.json") }
-    ch_summary = FINAL_STATUS(ch_summary, ch_stamp, ch_final).summary
+    // ... in <pxd>/ (an annotated SDRF, the refine decision's chosen SDRF, or a review), which gets a record only from
+    // the first review: in refine mode, or when that review did not run, there is none ...
+    unrecorded(
+        ch_annotated.map { r -> r.pxd }.mix(ch_refine_decision.map { r -> r.pxd }).mix(ch_reviewed.map { r -> r.pxd }),
+        ch_reviewed.filter { r -> r.provenance }.map { r -> r.pxd },
+    ).subscribe { pxd -> retireStaleRecord(workflow.outputDir, "${pxd}/${pxd}.provenance.json") }
+    // ... and in revised/ and revised_2/ (a revised SDRF whose review did not run or wrote no record)
+    unrecorded(
+        ch_revised.map { r -> "${r.pxd}/${r.dir}" }.mix(ch_revised_review.map { r -> "${r.pxd}/${r.dir}" }),
+        ch_revised_review.filter { r -> r.provenance }.map { r -> "${r.pxd}/${r.dir}" },
+    ).subscribe { dir -> retireStaleRecord(workflow.outputDir, "${dir}/${dir.tokenize('/')[0]}.provenance.json") }
+    // A PXD without a final output in this run's summary (failed or none) keeps no final/ folder of an earlier run
+    FINAL_STATUS.out.outcome.filter { r -> !r.final_output.startsWith('stamped') }.subscribe { r -> retireStaleFolder(workflow.outputDir, "${r.pxd}/final") }
 
     ch_versions = channel.topic('versions')
         .unique()
@@ -182,4 +196,15 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     refine_decision = ch_refine_decision
     refine_verdict = ch_refine_verdict
     versions = ch_versions // path: software_versions.yml
+}
+
+// The keys (a PXD, or <pxd>/<dir>) of `ch_published` that are not in `ch_recorded`, each once, when both are complete:
+// folders that this run publishes files in without a provenance record
+def unrecorded(ch_published, ch_recorded) {
+    return ch_published
+        .unique()
+        .map { k -> tuple(k, true) }
+        .join(ch_recorded.unique().map { k -> tuple(k, true) }, remainder: true)
+        .filter { _k, published, recorded -> published && !recorded }
+        .map { k, _p, _r -> k }
 }

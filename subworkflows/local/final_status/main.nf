@@ -8,6 +8,8 @@ final/ folder. The `final_output` column says what it has: `stamped` (final/ hol
 evidence manifest and its checked provenance record), `stamped_unchecked` (the same without a record: the
 image's sdrf-tools has no provenance command), `failed` (sent to SDRF_STAMP, but the task failed: no
 final/) or `none` (not sent to SDRF_STAMP: the last review did not pass, or refine mode kept the baseline).
+`outcome` gives that value per PXD, so the workflow can retire a final/ folder of an earlier run that this run's
+summary says the PXD does not have.
 ----------------------------------------------------------------------------------------
  */
 
@@ -22,22 +24,25 @@ workflow FINAL_STATUS {
     main:
     ch_sent = ch_stamp.map { r -> r.pxd }.toList().map { pxds -> record(pxds: pxds) }
     ch_done = ch_final.map { r -> [r.pxd, finalOutput(r.check)] }.toList().map { pairs -> record(status: pairs.collectEntries()) }
-    ch_out = ch_summary
+    ch_status = ch_summary
         .combine(ch_sent)
         .combine(ch_done)
         .map { tsv, sent, done ->
             def lines = tsv.readLines().findAll { line -> line.trim() }
             def at = lines[0].split('\t').toList().indexOf('pxd')
-            def body = lines
+            def outcomes = lines
                 .drop(1)
                 .collect { line ->
                     def pxd = line.split('\t', -1)[at]
-                    "${line}\t${done.status[pxd] ?: (pxd in sent.pxds ? 'failed' : 'none')}"
+                    [pxd, done.status[pxd] ?: (pxd in sent.pxds ? 'failed' : 'none')]
                 }
-            [tsv.name, ([lines[0] + '\tfinal_output'] + body).join('\n') + '\n']
+            def body = [lines.drop(1), outcomes].transpose().collect { line, outcome -> "${line}\t${outcome[1]}" }
+            record(name: tsv.name, text: ([lines[0] + '\tfinal_output'] + body).join('\n') + '\n', outcomes: outcomes)
         }
-        .collectFile { item -> item }
+    ch_out = ch_status.map { s -> [s.name, s.text] }.collectFile { item -> item }
+    ch_outcome = ch_status.flatMap { s -> s.outcomes.collect { o -> record(pxd: o[0], final_output: o[1]) } }
 
     emit:
     summary = ch_out // path: the summary with a final_output column
+    outcome = ch_outcome // records: pxd, final_output of each PXD in the summary
 }
