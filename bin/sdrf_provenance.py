@@ -22,7 +22,8 @@ step that produced the reviewed SDRF, then the review entry. STEP is how the SDR
             SDRF (agent sdrf-annotate, producer) with the cells changed from BASELINE. With RECORD (the
             published record of BASELINE) whose last sha256_after is the digest of BASELINE, RECORD is
             continued instead and gets no import entry, so the record starts with the published entries
-            as dataset CI requires (`--base-record`); any other RECORD is set aside with a warning.
+            as dataset CI requires (`--base-record`); any other RECORD is set aside with a warning (the
+            pipeline skips such a PXD before its agents run, so this is only a fallback).
             A refined SDRF that is BASELINE unchanged gets no annotate entry (sdrf-tools refuses an
             entry diffed from its own content).
   revise    RECORD continued: a revise entry with the cells changed from PREVIOUS (the SDRF that the

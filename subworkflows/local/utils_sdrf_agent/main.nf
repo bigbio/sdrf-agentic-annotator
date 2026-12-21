@@ -205,6 +205,38 @@ def sdrfDigest(path) {
     return java.security.MessageDigest.getInstance('SHA-256').digest(folded).encodeHex().toString()
 }
 
+// Why refine mode cannot continue the published provenance record `rec` of the existing SDRF `baseline`, or
+// null when it can, or when there is no record. The refined SDRF's record must start with the published entries
+// and the dataset CI checks it with --base-record, so a record that does not end with the existing SDRF (or
+// cannot be read) would fail the stamp step after every agent of the PXD has run. An existing SDRF with a lone
+// CR cannot keep its digest and be diffed by sdrf-tools, so it cannot continue its record either.
+def baseRecordProblem(baseline, rec) {
+    if (!rec) {
+        return null
+    }
+    def f = (rec instanceof java.nio.file.Path) ? rec : file(rec as String)
+    def entries = null
+    try {
+        def json = new groovy.json.JsonSlurper().parseText(f.text)
+        entries = (json instanceof Map) ? json.entries : null
+    }
+    catch (e: Exception) {
+        return "its provenance record ${f.name} cannot be read as JSON (${e.message})"
+    }
+    if (!(entries instanceof List) || !entries || !(entries.last() instanceof Map)) {
+        return "its provenance record ${f.name} has no entries"
+    }
+    if (hasLoneCr(baseline)) {
+        return "it has CR line endings, which sdrf-tools cannot diff, and the refined SDRF's record must continue its published record unchanged"
+    }
+    def digest = sdrfDigest(baseline)
+    def last = entries.last().sha256_after
+    if (last != digest) {
+        return "its provenance record ${f.name} does not end with it (the last entry's sha256_after is ${last}, the SDRF's digest is ${digest})"
+    }
+    return null
+}
+
 def fileIfExists(dir, name) {
     def f = dir.resolve(name as String)
     return f.exists() ? f : null

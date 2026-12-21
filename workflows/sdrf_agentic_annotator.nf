@@ -17,7 +17,7 @@ include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
 include { LF_LINE_ENDINGS as LF_BASELINE } from '../subworkflows/local/lf_line_endings'
 include { LF_LINE_ENDINGS as LF_AGENT } from '../subworkflows/local/lf_line_endings'
-include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
+include { baseRecordProblem ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -56,6 +56,15 @@ workflow SDRF_AGENTIC_ANNOTATOR {
             .filter { r -> r.ref_sdrf }
             .map { r -> record(pxd: r.pxd, baseline: r.ref_sdrf, base_record: publishedRecord(r.ref_sdrf)) }
             .mix(ch_fetched.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) })
+            .filter { r ->
+                // Decided before any agent runs: the stamp step's check (--base-record, as in the dataset CI)
+                // would fail a refined SDRF whose record cannot continue the published one
+                def problem = baseRecordProblem(r.baseline, r.base_record)
+                if (problem) {
+                    log.error("--refine: ${r.pxd} skipped: the existing SDRF ${r.baseline.name} has a published provenance record, but ${problem}. A refined SDRF's record must continue the published record. Fix or remove the record next to ref_sdrf (for a dataset of bigbio/sdrf-annotated-datasets, fix it there), or run ${r.pxd} without --refine.")
+                }
+                !problem
+            }
         // An existing SDRF without a published record starts a new record: one with CR line endings gets LF ones
         // first. One with a record keeps its bytes, as the record's digests are of them.
         ch_lf_baseline = LF_BASELINE(ch_existing.filter { r -> !r.base_record }.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }).sdrf
@@ -67,8 +76,9 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_sdrf = LF_AGENT(SDRF_REFINE(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) })).sdrf
 
         // Refine mode revises the refined SDRF at most once. Its provenance record continues the published
-        // record of the existing SDRF when that ends with it, else starts with an import of the existing SDRF;
-        // then the refine agent's annotate entry (the baseline review is not recorded).
+        // record of the existing SDRF (a PXD whose record cannot be continued was skipped above), else starts
+        // with an import of the existing SDRF; then the refine agent's annotate entry (the baseline review is not
+        // recorded).
         REVIEW_REVISE(
             ch_sdrf.join(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.baseline) }, by: 'pxd').join(ch_base_record, by: 'pxd').map { r -> r + record(origin: 'refine', provenance: r.base_record) },
             Math.min(max_rounds, 1),
