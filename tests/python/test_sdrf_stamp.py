@@ -58,3 +58,20 @@ def test_a_missing_final_newline_stays_missing(tmp_path):
         dst = tmp_path / f"out{len(ending)}.tsv"
         subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0"], check=True)
         assert dst.read_bytes().endswith(b"\n") == bool(ending)
+
+
+def test_a_file_with_cr_line_endings_is_read_row_by_row(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(sdrf_stamp.__file__)
+    for ending in ("\r", ""):
+        src = tmp_path / f"in{len(ending)}.tsv"
+        src.write_bytes(("source name\tcomment[data file]\ra\ta.raw\rb\tb.raw" + ending).encode())
+        dst = tmp_path / f"out{len(ending)}.tsv"
+        subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
+        rows = [line.split("\t") for line in dst.read_text().split("\n")]
+        assert [r[0] for r in rows] == ["source name", "PXD1-Sample-1", "PXD1-Sample-2"] + ([""] if ending else [])
+        assert [r[1] for r in rows[1:3]] == ["a.raw", "b.raw"]
+        assert dst.read_bytes().endswith(b"\n") == bool(ending)

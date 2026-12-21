@@ -113,6 +113,14 @@ def test_stamp_check_prints_the_changes_and_ignores_line_endings(tmp_path, capsy
     assert json.loads(capsys.readouterr().out) == {"columns": [], "cells_changed": 0}
 
 
+def test_stamp_check_reads_a_file_with_cr_line_endings(tmp_path, capsys):
+    before = tmp_path / "before.tsv"
+    before.write_bytes(SDRF.replace("\n", "\r").encode())
+    after = write(tmp_path / "after.tsv", SDRF.replace("a\thomo", "PXD1-Sample-1\thomo"))
+    assert sdrf_provenance.main(["stamp-check", str(before), str(after)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"columns": ["source name"], "cells_changed": 1}
+
+
 def test_stamp_check_sees_changed_quotes_in_other_columns(tmp_path, capsys):
     before = write(tmp_path / "before.tsv", SDRF.replace("homo sapiens", '"homo sapiens"'))
     after = write(tmp_path / "after.tsv", SDRF)

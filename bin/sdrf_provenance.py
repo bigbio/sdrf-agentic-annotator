@@ -79,7 +79,8 @@ class ProvenanceError(Exception):
 
 
 def read_table(path):
-    text = Path(path).read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    # Any line ending (CRLF, or CR alone) is a row break, as in bin/sdrf_stamp.py
+    text = Path(path).read_bytes().decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     return [row for row in csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE) if row]
 
 

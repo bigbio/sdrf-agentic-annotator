@@ -55,7 +55,8 @@ if __name__ == "__main__":
     src, dst, version = sys.argv[1:4]
     with open(src, newline="") as f:
         text = f.read()
-    rows = list(csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+    # Any line ending (CRLF, or CR alone) is a row break; the stamped file is written with LF
+    rows = list(csv.reader(io.StringIO(text.replace("\r\n", "\n").replace("\r", "\n")), delimiter="\t", quoting=csv.QUOTE_NONE))
     rows = stamp(rows, version)
     pairs = []
     if len(sys.argv) > 5:
