@@ -44,3 +44,17 @@ def test_quotes_in_cells_are_kept_as_they_are(tmp_path):
     subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
     rows = [line.split("\t") for line in dst.read_text().splitlines()]
     assert [r[1] for r in rows[1:]] == ['5" end', '"quoted"']
+
+
+def test_a_missing_final_newline_stays_missing(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(sdrf_stamp.__file__)
+    for ending in ("", "\n"):
+        src = tmp_path / f"in{len(ending)}.tsv"
+        src.write_text("source name\tcomment[sdrf annotation tool]\nPXD1-Sample-1\tNT=x" + ending)
+        dst = tmp_path / f"out{len(ending)}.tsv"
+        subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0"], check=True)
+        assert dst.read_bytes().endswith(b"\n") == bool(ending)
