@@ -483,6 +483,21 @@ def readSummary(tsv) {
     return lines.drop(1).collect { line -> [header, line.split('\t', -1) as List].transpose().collectEntries() }
 }
 
+// Delete <outdir>/<rel>, a provenance record that an earlier run published, when this run publishes the files next
+// to it without a record: the old record describes content that is no longer there, and a dataset PR made from
+// the folder would carry it. Returns whether a file was deleted.
+def retireStaleRecord(outdir, rel) {
+    if (!outdir) {
+        return false
+    }
+    def f = file(outdir as String).resolve(rel as String)
+    if (!f.exists()) {
+        return false
+    }
+    log.warn("Deleted ${f}: an earlier run published it, and this run wrote no provenance record for the files next to it")
+    return f.delete()
+}
+
 // final_output of a stamped SDRF, from its <pxd>.provenance_check.txt: `stamped_unchecked` when the image's
 // sdrf-tools has no provenance command (the check file says it was skipped), else `stamped`
 def finalOutput(check) {

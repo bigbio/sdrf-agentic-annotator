@@ -15,7 +15,7 @@ include { REVIEW_REVISE } from '../subworkflows/local/review_revise'
 include { SUMMARISE_REVIEWS } from '../subworkflows/local/summarise_reviews'
 include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
-include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
+include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -141,6 +141,10 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     // The stamped SDRF with its evidence manifest and checked provenance record. A PXD whose stamp task
     // failed (and was skipped) is `failed` in the summary's final_output column.
     ch_final = SDRF_STAMP(ch_stamp)
+    // Where this run publishes no record, delete the record of an earlier run in the same --outdir
+    ch_final.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/final/${r.pxd}.provenance.json") }
+    ch_reviewed.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/${r.pxd}.provenance.json") }
+    ch_revised_review.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/${r.dir}/${r.pxd}.provenance.json") }
     ch_summary = FINAL_STATUS(ch_summary, ch_stamp, ch_final).summary
 
     ch_versions = channel.topic('versions')

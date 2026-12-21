@@ -1,0 +1,43 @@
+nextflow_function {
+
+    name "Delete the provenance record of an earlier run where this run publishes none"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "retireStaleRecord"
+    tag "unit"
+
+    test("an earlier record in final/ is deleted, the files next to it are kept") {
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000001/final")
+                dir.mkdirs()
+                dir.resolve('PXD000001.provenance.json').text = '{"entries": []}'
+                dir.resolve('PXD000001.sdrf.tsv').text = 'source name\\n'
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000001/final/PXD000001.provenance.json'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == true
+            assert !path("${outputDir}/out/PXD000001/final/PXD000001.provenance.json").exists()
+            assert path("${outputDir}/out/PXD000001/final/PXD000001.sdrf.tsv").exists()
+        }
+    }
+
+    test("nothing to delete, or no output directory") {
+        when {
+            function {
+                """
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000002/final/PXD000002.provenance.json'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+        }
+    }
+}
