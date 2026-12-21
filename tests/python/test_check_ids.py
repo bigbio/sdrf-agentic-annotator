@@ -103,3 +103,12 @@ def test_report_reads_cards_dir(tmp_path):
     text = sdrf_checks.report(f, run=lambda cmd: (0, "ok"), cards_dir=cards)
     assert "(pattern card: reagent-sites)" in text
     assert "(pattern card:" not in sdrf_checks.report(f, run=lambda cmd: (0, "ok"))
+
+
+def test_report_keeps_the_checks_when_a_card_cannot_be_mapped(tmp_path):
+    cards = tmp_path / "cards"
+    cards.mkdir()
+    (cards / "bad.md").write_text("---\nid: bad\ntitle: t\ntriggers: {}\ncheck: 5\npriority: 1\nsource: PXD000001\n---\n## Correct\n")
+    f = sdrf(tmp_path, CASES["label.reagent-position"])
+    text = sdrf_checks.report(f, run=lambda cmd: (0, "ok"), cards_dir=cards)
+    assert text == sdrf_checks.report(f, run=lambda cmd: (0, "ok"))

@@ -89,7 +89,10 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
             text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
         out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
     out.append(sdrf_identity.section(sdrf))
-    cards = sdrf_patterns.check_map(sdrf_patterns.load_cards(cards_dir)[0]) if cards_dir else None
+    try:
+        cards = sdrf_patterns.check_map(sdrf_patterns.load_cards(cards_dir)[0]) if cards_dir else None
+    except Exception:  # noqa: BLE001 - a malformed card costs the card names, not the checks
+        cards = None
     kw = {"cards": cards} if cards else {}  # findings name the pattern card that explains them
     out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None, **kw))
     out.append(sdrf_channel.section(sdrf, **kw))

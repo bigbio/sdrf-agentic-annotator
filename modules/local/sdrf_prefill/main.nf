@@ -75,7 +75,7 @@ process SDRF_PREFILL {
         cp -r evidence/. prefetched/
         sdrf-tools curated ${pxd} > prefetched/curated.txt 2>&1 || true
         sdrf-tools schema-check --print-schema evidence-manifest > prefetched/evidence-manifest.schema.json 2>/dev/null || rm -f prefetched/evidence-manifest.schema.json
-        sdrf_sheet.py evidence ${pxd}.prefill.json ${pxd} ${ontology_dir ? "--ontology-dir ${ontology_dir}" : ''} ${corpus_index ? "--corpus-index ${corpus_index}" : ''} ${params.pattern_cards ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''} > sheet.log 2>&1 \\
+        sdrf_sheet.py evidence ${pxd}.prefill.json ${pxd} ${ontology_dir ? "--ontology-dir ${ontology_dir}" : ''} ${corpus_index ? "--corpus-index ${corpus_index}" : ''} ${params.pattern_cards.toString().trim().toLowerCase() == 'true' ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''} > sheet.log 2>&1 \\
             || printf '# Evidence sheet for %s\\n\\n## Not available\\n- the sheet could not be built: gather the evidence yourself\\n' ${pxd} > ${pxd}.sheet.md
     else
         cat fetch.log >&2

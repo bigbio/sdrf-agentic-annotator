@@ -631,10 +631,14 @@ def build_sheet(evidence_dir, prefill_path, ontology_dir=None, corpus_index=None
 
 def _patterns(cards_dir, ev, settings):
     """The pattern cards that match the record, the deposited file names and the search settings (no SDRF yet)."""
+    from pathlib import Path
+
     import sdrf_patterns
+    if not Path(cards_dir).is_dir():
+        return sdrf_patterns.NO_CARDS_DIR
     cards, errors = sdrf_patterns.load_cards(cards_dir)
     facts = sdrf_patterns.facts(record=ev / "pride.json", files=ev / "files.json", settings=settings)
-    return sdrf_patterns.render(*sdrf_patterns.select(cards, facts), errors)
+    return sdrf_patterns.render(*sdrf_patterns.select(cards, facts, errors=errors), errors)
 
 
 def main(argv):

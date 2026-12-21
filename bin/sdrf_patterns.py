@@ -30,6 +30,7 @@ import sdrf_label
 import sdrf_sheet
 
 HEADING = "## Patterns that apply to this dataset"
+NO_CARDS_DIR = f"{HEADING}\n\nNo pattern cards apply (no cards directory in this image).\n"
 STRUCTURE_NOTE = ("Each card shows structure. Its rows and values belong to the source dataset it names: "
                   "never copy them into this dataset.")
 CARDS_PATH = "$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"
@@ -140,18 +141,24 @@ def _block(card):
     return f"### {card.get('title', card['id'])} ({card['id']}, from {card.get('source', 'unknown')})\n\n{card['body']}"
 
 
-def select(cards, facts, max_cards=MAX_CARDS, max_chars=MAX_CHARS):
-    """(chosen, left_out): the matching cards in priority then id order, whole cards within both caps."""
+def select(cards, facts, max_cards=MAX_CARDS, max_chars=MAX_CHARS, errors=()):
+    """(chosen, left_out): the matching cards in priority then id order, whole cards within both caps.
+
+    max_chars bounds the whole rendered block (render(chosen, left_out, errors)), not only the cards.
+    """
     found = sorted((c for c in cards if matches(c, facts)), key=lambda c: (c.get("priority", 3), c["id"]))
-    chosen, left, size = [], [], 0
+    chosen = []
     for c in found:
-        n = len(_block(c))
-        if len(chosen) < max_cards and size + n <= max_chars:
+        if len(chosen) < max_cards and len(render(chosen + [c], [], errors)) <= max_chars:
             chosen.append(c)
-            size += n
-        else:
-            left.append(c)
-    return chosen, left
+
+    def rest():
+        return [c for c in found if c not in chosen]
+
+    # the "left out" line is known only now: drop the lowest-priority chosen cards until the whole block fits
+    while chosen and len(render(chosen, rest(), errors)) > max_chars:
+        chosen.pop()
+    return chosen, rest()
 
 
 def render(chosen, left_out, errors):
@@ -193,10 +200,10 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         if not Path(a.cards).is_dir():
-            text = f"{HEADING}\n\nNo pattern cards apply (no cards directory in this image).\n"
+            text = NO_CARDS_DIR
         else:
             cards, errors = load_cards(a.cards)
-            chosen, left = select(cards, facts(a.sdrf, a.record, a.files, a.settings), a.max_cards, a.max_chars)
+            chosen, left = select(cards, facts(a.sdrf, a.record, a.files, a.settings), a.max_cards, a.max_chars, errors)
             text = render(chosen, left, errors)
     except Exception as e:  # noqa: BLE001 - never fail the task: write what went wrong instead
         text = f"{HEADING}\n\n- the pattern cards could not be matched: {type(e).__name__}: {e}"[:600] + "\n"

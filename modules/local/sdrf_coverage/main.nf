@@ -61,7 +61,7 @@ process SDRF_COVERAGE {
 
     script:
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
-    def cards = params.pattern_cards ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''
+    def cards = params.pattern_cards.toString().trim().toLowerCase() == 'true' ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''
     """
     if sdrf-tools fetch ${pxd} --no-paper --out evidence > fetch.log 2>&1; then
         # checks v2 (absolute paths). runs inside a zip of the deposit count as deposited runs (bin/archive_runs.py)

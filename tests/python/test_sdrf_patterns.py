@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 import sdrf_patterns
 
 HEAD = "source name\tcomment[label]\tcomment[modification parameters]\tcomment[data file]\n"
@@ -177,3 +179,15 @@ def test_cli_missing_cards_dir_says_no_cards(tmp_path):
     sdrf_patterns.main(["--cards", str(tmp_path / "nope"), "--out", str(out)])
     assert "No pattern cards apply (no cards directory" in out.read_text()
     assert "could not be matched" not in out.read_text()
+
+
+@pytest.mark.parametrize("max_chars", range(5700, 6201, 25))
+def test_rendered_block_stays_within_the_char_cap(tmp_path, max_chars):
+    (tmp_path / "cards").mkdir()
+    for i in range(3):
+        card(tmp_path / "cards", f"c{i}", {"record_words": ["x"]}, body_extra="y" * 1900)
+    cards, _ = sdrf_patterns.load_cards(tmp_path / "cards")
+    errors = ["bad.md: unreadable"]
+    chosen, left = sdrf_patterns.select(cards, {"record_text": "x"}, max_chars=max_chars, errors=errors)
+    assert len(sdrf_patterns.render(chosen, left, errors)) <= max_chars
+    assert [c["id"] for c in chosen + left] == ["c0", "c1", "c2"]

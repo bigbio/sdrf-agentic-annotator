@@ -431,6 +431,18 @@ def test_sheet_includes_matching_cards(tmp_path):
     assert text.index("## 5. Similar SDRFs") < text.index(PATTERNS)
 
 
+def test_sheet_says_when_the_cards_directory_is_missing(tmp_path):
+    ev, prefill = _evidence(tmp_path, PAPER)
+    sheet = sdrf_sheet.build_sheet(ev, prefill, cards_dir=tmp_path / "no-such-dir")
+    assert "No pattern cards apply (no cards directory in this image)." in sdrf_sheet.render(sheet)
+
+
+def test_sheet_with_cards_but_no_match_says_none_apply(tmp_path):
+    ev, prefill = _evidence(tmp_path, PAPER)
+    text = sdrf_sheet.render(sdrf_sheet.build_sheet(ev, prefill, cards_dir=_cards(tmp_path)))
+    assert "No pattern cards apply." in text and "no cards directory" not in text
+
+
 def test_patterns_do_not_shrink_the_methods_excerpt():
     plain = sdrf_sheet.render(_big_sheet(), limit=12000)
     with_cards = sdrf_sheet.render(dict(_big_sheet(), patterns=f"{PATTERNS}\n\n" + "c" * 5000 + "\n"), limit=12000)
