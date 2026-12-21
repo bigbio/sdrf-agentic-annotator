@@ -16,7 +16,9 @@ import sdrf_label
 import sdrf_patterns
 
 CARDS_DIR = os.environ.get("PATTERN_CARDS_DIR")
-pytestmark = pytest.mark.skipif(not CARDS_DIR, reason="PATTERN_CARDS_DIR is not set (sdrf-skills checkout)")
+if CARDS_DIR and not Path(CARDS_DIR).is_dir():
+    CARDS_DIR = None  # the pinned sdrf-skills commit predates the cards
+pytestmark = pytest.mark.skipif(not CARDS_DIR, reason="PATTERN_CARDS_DIR is not set or has no cards (sdrf-skills checkout)")
 EMITTED = sdrf_label.CHECK_IDS | sdrf_design.CHECK_IDS | sdrf_channel.CHECK_IDS
 
 
