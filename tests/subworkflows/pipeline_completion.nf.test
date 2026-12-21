@@ -43,7 +43,7 @@ nextflow_workflow {
         then {
             assertAll(
                 { assert workflow.failed },
-                { assert workflow.errorMessage.contains('non-PASS final verdict: PXD000001') }
+                { assert workflow.errorMessage.contains('non-PASS final verdict or no final output: PXD000001') }
             )
         }
     }
@@ -98,6 +98,49 @@ nextflow_workflow {
                 """
                 def tsv = file("${outputDir}/summary.tsv")
                 tsv.text = 'pxd\\tinitial_verdict\\tfinal_verdict\\nPXD000001\\tFAIL\\tNO_REVIEW\\n'
+                input[0] = channel.of(tsv)
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("a PXD whose stamp step failed stops the run with --exit_on_review_fail") {
+
+        when {
+            params {
+                exit_on_review_fail = true
+            }
+            workflow {
+                """
+                def tsv = file("${outputDir}/summary.tsv")
+                tsv.text = 'pxd\\tinitial_verdict\\tfinal_verdict\\tfinal_output\\nPXD000001\\tPASS\\tPASS\\tfailed\\nPXD000002\\tPASS\\tPASS\\tstamped\\nPXD000003\\tFAIL\\tPASS\\tstamped_unchecked\\n'
+                input[0] = channel.of(tsv)
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.errorMessage.contains('no final output: PXD000001.') }
+            )
+        }
+    }
+
+    test("a failed stamp step only warns without --exit_on_review_fail") {
+
+        when {
+            params {
+                exit_on_review_fail = false
+            }
+            workflow {
+                """
+                def tsv = file("${outputDir}/summary.tsv")
+                tsv.text = 'pxd\\tinitial_verdict\\tfinal_verdict\\tfinal_output\\nPXD000001\\tPASS\\tPASS\\tfailed\\n'
                 input[0] = channel.of(tsv)
                 """
             }

@@ -11,13 +11,17 @@ The pipeline writes all files to `--outdir`.
     ├── <PXD>.validation.txt
     ├── <PXD>.report.md
     ├── <PXD>.review.json
+    ├── <PXD>.provenance.json  the provenance record up to the first review
     ├── <PXD>.coverage.json
     ├── samples.tsv
     ├── technical.tsv
     ├── evidence/
     ├── final/              only if the last review passed (annotate mode)
     │   ├── <PXD>.sdrf.tsv  the passing SDRF with `NT=sdrf-agentic-annotator;VV=v<version>` as its annotation tool and its samples named `<PXD>-Sample-<n>`
+    │   ├── <PXD>.evidence.json          the evidence manifest of the reviewed SDRF, unchanged
+    │   ├── <PXD>.provenance.json        the provenance record, ending with the stamp entry
     │   ├── <PXD>.stamp_validation.txt   the `parse_sdrf validate-sdrf` output for that file
+    │   ├── <PXD>.provenance_check.txt   the `sdrf-tools provenance check --require-review --evidence` output for that file
     │   └── <PXD>.sample_names.tsv       the original name of each sample next to its `<PXD>-Sample-<n>` name
     ├── revised/            only if the first review failed and --revise is true
     │   ├── <PXD>.sdrf.tsv
@@ -26,26 +30,74 @@ The pipeline writes all files to `--outdir`.
     │   ├── <PXD>.revision.md
     │   ├── <PXD>.coverage.json
     │   ├── <PXD>.review.json
+    │   ├── <PXD>.provenance.json  the provenance record up to this review
     │   ├── samples.tsv
     │   └── technical.tsv
     └── revised_2/          only with --max_revise 2, if the review in revised/ failed too
         └── ...             the same files as revised/
 ```
 
-| File                           | Content                                                                                                                                                                                                                                                          |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `summary.tsv`                  | One row per PXD: `initial_verdict`, `final_verdict` (`PASS`, `LOW_CONF` or `FAIL`), `revised` (`true` or `false`), the final review's `confidence` (`-1.0` if it gave none) and `coverage` (a fraction, `unverifiable` if PRIDE could not be reached, or `n/a`). |
-| `<PXD>.sdrf.tsv`               | The validated SDRF.                                                                                                                                                                                                                                              |
-| `<PXD>.evidence.json`          | The evidence manifest: a source for each value.                                                                                                                                                                                                                  |
-| `<PXD>.validation.txt`         | Each validation command, its output and its exit code. The reviewer receives this file.                                                                                                                                                                          |
-| `<PXD>.report.md`              | What the agent annotated, the review status (`REVIEW_PENDING_EXTERNAL`) and the open items.                                                                                                                                                                      |
-| `<PXD>.coverage.json`          | The `coverage` block of `sdrf-tools audit-existing --json`: `deposited_runs`, `annotated_runs`, `matched_runs`, `fraction`, `missing` and `invented`. If PRIDE cannot be read, it has `fraction: null` and an `error`.                                           |
-| `samples.tsv`, `technical.tsv` | The tables that `sdrf-tools build` turns into the SDRF. The revise agent edits these, not the SDRF.                                                                                                                                                              |
-| `evidence/`                    | The project record from `sdrf-tools fetch` that the evidence manifest cites.                                                                                                                                                                                     |
-| `<PXD>.review.json`            | The independent review report, in the schema of the `sdrf-adversarial-review` review contract.                                                                                                                                                                   |
-| `revised/<PXD>.revision.md`    | Each review finding, and what the revise agent changed for it or why it did not.                                                                                                                                                                                 |
+| File                           | Content                                                                                                                                                                                                                                                                                      |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `summary.tsv`                  | One row per PXD: `initial_verdict`, `final_verdict` (`PASS`, `LOW_CONF` or `FAIL`), `revised` (`true` or `false`), the final review's `confidence` (`-1.0` if it gave none), `coverage` (a fraction, `unverifiable` if PRIDE could not be reached, or `n/a`) and `final_output` (see below). |
+| `<PXD>.sdrf.tsv`               | The validated SDRF.                                                                                                                                                                                                                                                                          |
+| `<PXD>.evidence.json`          | The evidence manifest: a source for each value.                                                                                                                                                                                                                                              |
+| `<PXD>.validation.txt`         | Each validation command, its output and its exit code. The reviewer receives this file.                                                                                                                                                                                                      |
+| `<PXD>.report.md`              | What the agent annotated, the review status (`REVIEW_PENDING_EXTERNAL`) and the open items.                                                                                                                                                                                                  |
+| `<PXD>.coverage.json`          | The `coverage` block of `sdrf-tools audit-existing --json`: `deposited_runs`, `annotated_runs`, `matched_runs`, `fraction`, `missing` and `invented`. If PRIDE cannot be read, it has `fraction: null` and an `error`.                                                                       |
+| `samples.tsv`, `technical.tsv` | The tables that `sdrf-tools build` turns into the SDRF. The revise agent edits these, not the SDRF.                                                                                                                                                                                          |
+| `evidence/`                    | The project record from `sdrf-tools fetch` that the evidence manifest cites.                                                                                                                                                                                                                 |
+| `<PXD>.review.json`            | The independent review report, in the schema of the `sdrf-adversarial-review` review contract.                                                                                                                                                                                               |
+| `revised/<PXD>.revision.md`    | Each review finding, and what the revise agent changed for it or why it did not.                                                                                                                                                                                                             |
+| `<PXD>.provenance.json`        | The provenance record: one entry per step that produced, reviewed or changed the SDRF, with its content digest before and after (see [Provenance record](#provenance-record)).                                                                                                               |
 
 Use the SDRF in the last revise folder (`revised_2/`, else `revised/`) when it exists. The pipeline logs one warning listing the PXDs whose final verdict is not `PASS`, and one for `LOW_CONF`.
+
+`final/` holds the files of a pull request to bigbio/sdrf-annotated-datasets: `<PXD>.sdrf.tsv`,
+`<PXD>.evidence.json` and `<PXD>.provenance.json`. The stamp step checks that it changed only
+`source name` and `comment[sdrf annotation tool]`, then runs the two checks of that repository's CI on
+the stamped file: `parse_sdrf validate-sdrf` and `sdrf-tools provenance check --require-review --evidence`.
+If the stamp changed another column or either check fails, the task fails and is skipped: the PXD has no
+`final/` folder, and the run log shows the failed `SDRF_STAMP` task with the check's output (the
+execution report and trace in `pipeline_info/` list it too; the failed check's output is not published).
+The other PXDs carry on. The `final_output` column of `summary.tsv` (and `refine_summary.tsv`) says what
+each PXD got, and the pipeline logs a warning listing the PXDs whose stamp step failed;
+`--exit_on_review_fail` counts them as not passed:
+
+| `final_output`      | Meaning                                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `stamped`           | `final/` holds the stamped SDRF, its evidence manifest and its provenance record, which passed the check.                                |
+| `stamped_unchecked` | `final/` holds the stamped SDRF and its evidence manifest; the image's `sdrf-tools` has no provenance command (see below), so no record. |
+| `failed`            | The SDRF passed review but the `SDRF_STAMP` task failed: no `final/`.                                                                    |
+| `none`              | Not stamped: the last review did not pass, or refine mode kept the existing SDRF.                                                        |
+
+`final/` of annotate mode is a new dataset: its record starts with the `annotate` entry. For a PXD that
+bigbio/sdrf-annotated-datasets already has, the CI of a pull request that replaces the published SDRF
+checks the record against the published file (`--base-sdrf`, and `--base-record` when it has a record),
+and this record fails that check. Use refine mode to update a published SDRF: its record starts from the
+published file.
+
+### Provenance record
+
+`<PXD>.provenance.json` is the append-only record of bigbio/sdrf-skills (`sdrf-tools provenance`,
+schema `provenance-record`). The pipeline writes it in plain processes after each step, with
+`sdrf-tools provenance append`; the agents do not write it. Each entry has the content digest of the
+SDRF before and after the step:
+
+| Step            | Entry                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| annotate        | `annotate` by the agent `sdrf-annotate` (producer). The model is `--annotate_model`, else `--model`; the version is the pipeline's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| review          | `review` by the agent `sdrf-adversarial-review` (reviewer, model `--review_model`, else `--model`), with the verdict, independence and findings of the review report (a report in a markdown code fence is passed as the JSON inside it). If `sdrf-tools` refuses the report (not the review-report schema, its `artifact_sha256` is not the SDRF's digest, or it is not independent), the entry is a `FAIL` whatever the report says, with the report's findings, independent only if the report says so, and a note with the reason and the report's own verdict: a refused report never counts as a passing review. |
+| revise          | `revise` by `sdrf-annotate` (producer), with the columns and cells changed from the reviewed SDRF. It addresses every finding of the failed review without a resolution: the revise agent reports what it did per finding only in `<PXD>.revision.md`, so the record says each finding was acted on, never that it was fixed.                                                                                                                                                                                                                                                                                          |
+| stamp           | `stamp` by the pipeline `sdrf-agentic-annotator` (maintainer), with the changed columns (`source name`, `comment[sdrf annotation tool]`) and cells. The evidence manifest stays bound to the reviewed content.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| refine          | The published record of the existing SDRF (`<stem>.provenance.json` next to `ref_sdrf`, or fetched from bigbio/sdrf-annotated-datasets with it) is continued when its last entry ends with the existing SDRF's digest, as that repository's CI requires (`--base-record`). Otherwise the record starts with an `import` of the existing SDRF by the pipeline (maintainer), with a warning if a record was set aside. Then `annotate` by `sdrf-annotate` with the cells the refine agent changed. The review of the existing SDRF is not recorded.                                                                      |
+| review-existing | `import` of the SDRF in `ref_dir` by the pipeline (maintainer), then its reviews. A `<PXD>.provenance.json` in `ref_dir` is not continued.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+
+The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-2425028`, which has no
+`sdrf-tools provenance` command yet. Until the image is rebuilt on an sdrf-skills release with it
+(bigbio/sdrf-skills#244), the pipeline writes no record: each provenance step logs a warning in its
+task output, `final/` has no `<PXD>.provenance.json`, and `<PXD>.provenance_check.txt` says the check
+was skipped.
 
 ### Refine mode
 
@@ -59,15 +111,16 @@ With `--refine`, the output differs:
     ├── <PXD>.sdrf.tsv                ← either the refined SDRF (accepted) or the existing one (kept)
     ├── <PXD>.evidence.json           ← evidence manifest of the chosen SDRF
     ├── <PXD>.review.json             ← review of the chosen SDRF
-    └── <PXD>.coverage.json           ← coverage precheck of the chosen SDRF
+    ├── <PXD>.coverage.json           ← coverage precheck of the chosen SDRF
+    └── final/                        ← only if the refined SDRF was accepted: stamped as in annotate mode
 ```
 
-| File                                                              | Content                                                                                                                                                                                                                                                                                                                            |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `refine_summary.tsv`                                              | One row per PXD: `baseline_verdict`, `refined_verdict` (`n/a` if no refined review was produced), `chosen` (`refined` or `baseline`), coverage (`unverifiable` if PRIDE could not be read) and confidence for each version, and `final_verdict` (the verdict of the chosen SDRF, `LOW_CONF` for a PASS below `--confidence_gate`). |
-| `<PXD>.refine_verdict.json`                                       | The full decision: `chosen`, `reason`, and the `baseline`/`refined` `verdict`, `confidence` and `coverage`.                                                                                                                                                                                                                        |
-| `<PXD>.sdrf.tsv`                                                  | The chosen SDRF — the refined one if the gate accepted it (`chosen: refined`), otherwise an unchanged copy of the existing SDRF as it was given or fetched (`chosen: baseline`).                                                                                                                                                   |
-| `<PXD>.evidence.json`, `<PXD>.review.json`, `<PXD>.coverage.json` | The evidence manifest, review report and coverage precheck of the chosen SDRF. For a kept baseline, the evidence manifest was written by the refine agent.                                                                                                                                                                         |
+| File                                                              | Content                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `refine_summary.tsv`                                              | One row per PXD: `baseline_verdict`, `refined_verdict` (`n/a` if no refined review was produced), `chosen` (`refined` or `baseline`), coverage (`unverifiable` if PRIDE could not be read) and confidence for each version, `final_verdict` (the verdict of the chosen SDRF, `LOW_CONF` for a PASS below `--confidence_gate`) and `final_output` (as in `summary.tsv`). |
+| `<PXD>.refine_verdict.json`                                       | The full decision: `chosen`, `reason`, and the `baseline`/`refined` `verdict`, `confidence` and `coverage`.                                                                                                                                                                                                                                                             |
+| `<PXD>.sdrf.tsv`                                                  | The chosen SDRF — the refined one if the gate accepted it (`chosen: refined`), otherwise an unchanged copy of the existing SDRF as it was given or fetched (`chosen: baseline`).                                                                                                                                                                                        |
+| `<PXD>.evidence.json`, `<PXD>.review.json`, `<PXD>.coverage.json` | The evidence manifest, review report and coverage precheck of the chosen SDRF. For a kept baseline, the evidence manifest was written by the refine agent.                                                                                                                                                                                                              |
 
 The version that was not chosen, with its manifest, coverage and review, stays in the run's
 work directory. `chosen: baseline` means the existing SDRF was kept because the refined version

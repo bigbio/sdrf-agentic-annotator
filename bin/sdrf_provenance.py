@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Write the provenance record of an SDRF (<PXD>.provenance.json) with `sdrf-tools provenance append`.
+
+usage:
+  sdrf_provenance.py review PXD --step STEP --sdrf SDRF --manifest MANIFEST --review REPORT
+                     [--record RECORD] [--previous SDRF] [--baseline SDRF]
+                     --producer-model MODEL --reviewer-model MODEL --version VERSION
+  sdrf_provenance.py stamp-check BEFORE AFTER
+  sdrf_provenance.py stamp PXD --before BEFORE --sdrf SDRF --manifest MANIFEST --version VERSION
+
+`review` runs after each review of the pipeline. It writes <PXD>.provenance.json in the working
+directory: a copy of RECORD (never written through, as it is another task's file) with the entry of the
+step that produced the reviewed SDRF, then the review entry. STEP is how the SDRF came about:
+
+  annotate  a new record: the annotate agent wrote the SDRF (agent sdrf-annotate, producer)
+  import    a new record: an existing SDRF is reviewed as it is (pipeline sdrf-agentic-annotator,
+            maintainer)
+  refine    an import entry for BASELINE (the existing SDRF), then an annotate entry for the refined
+            SDRF (agent sdrf-annotate, producer) with the cells changed from BASELINE. With RECORD (the
+            published record of BASELINE) whose last sha256_after is the digest of BASELINE, RECORD is
+            continued instead and gets no import entry, so the record starts with the published entries
+            as dataset CI requires (`--base-record`); any other RECORD is set aside with a warning.
+  revise    RECORD continued: a revise entry with the cells changed from PREVIOUS (the SDRF that the
+            last review covered). It addresses every finding of that review without a resolution: the
+            revise agent says what it did per finding only in prose (revision.md), so the record says
+            that each finding was acted on, never that it was fixed.
+
+The review entry takes the verdict, independence and findings from the report (`--review-report`). A
+report in a markdown code fence (which readReview accepts) is unwrapped into review_report.json and passed
+as the report, so its schema and artifact_sha256 are still checked. If `sdrf-tools` refuses the report
+(it does not match the review-report schema, its artifact_sha256 is not the digest of the SDRF, or it is
+not independent), the review is recorded as a FAIL, whatever the report says: it is not a valid
+hash-bound review of this content, so the record must not count it as one. The entry keeps the report's
+findings as the pipeline read them (a missing severity, category or location is `unspecified`), is
+`--independent` only when the report says `reviewer_context.independent: true`, and its note gives the
+reason and the report's own verdict. `provenance check --require-review` then fails unless a later review
+passes. Exits 1 and writes no record when an entry cannot be written, or for `revise` without a RECORD;
+the process logs a warning and carries on.
+
+`stamp-check` compares the SDRF before and after bin/sdrf_stamp.py. It prints the changed columns and the
+number of changed cells as JSON ({"columns": [...], "cells_changed": n}) and exits 1 when the stamp changed
+anything but `source name` and `comment[sdrf annotation tool]`, or the number of rows. Cells are compared
+as raw TSV fields (quotes are content), columns are matched by name (case and surrounding space aside) and
+their order among columns of that name, and rows by position.
+
+`stamp` appends the stamp entry to <PXD>.provenance.json in the working directory (pipeline
+sdrf-agentic-annotator, maintainer): the columns and cells that `stamp-check` reports, with `--diff-from
+BEFORE` so that sdrf-tools refuses the entry unless BEFORE is the content the record ends with. A stamp
+that changed nothing gets no entry. Exits 1 when the stamp changed other columns or the entry is refused.
+"""
+import argparse
+import csv
+import hashlib
+import io
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PIPELINE = "sdrf-agentic-annotator"
+PRODUCER = "sdrf-annotate"
+REVIEWER = "sdrf-adversarial-review"
+STAMP_COLUMNS = {"source name", "comment[sdrf annotation tool]"}
+
+
+class ProvenanceError(Exception):
+    """An entry could not be written."""
+
+
+# --- stamp-check ----------------------------------------------------------------------------------
+
+
+def read_table(path):
+    text = Path(path).read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    return [row for row in csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE) if row]
+
+
+def column_keys(header):
+    """(name, occurrence) per column, so repeated columns are told apart by their order."""
+    seen = {}
+    keys = []
+    for name in header:
+        n = name.strip().lower()
+        keys.append((n, seen.get(n, 0)))
+        seen[n] = seen.get(n, 0) + 1
+    return keys
+
+
+def cell(row, i):
+    return row[i] if i is not None and i < len(row) else None
+
+
+def stamp_changes(before, after):
+    """(changes, problems): the columns and cells the stamp changed, and what it may not change."""
+    old, new = read_table(before), read_table(after)
+    if not old or not new:
+        return None, ["an SDRF is empty"]
+    old_at = {k: i for i, k in enumerate(column_keys(old[0]))}
+    new_keys = column_keys(new[0])
+    new_at = {k: i for i, k in enumerate(new_keys)}
+    problems = []
+    if len(old) != len(new):
+        problems.append(f"the number of rows changed from {len(old) - 1} to {len(new) - 1}")
+    removed = [old[0][i] for k, i in old_at.items() if k not in new_at]
+    if removed:
+        problems.append("columns removed: " + ", ".join(removed))
+    columns = []
+    cells = 0
+    for j, key in enumerate(new_keys):
+        i = old_at.get(key)
+        changed = sum(cell(o, i) != cell(n, j) for o, n in zip(old[1:], new[1:]))
+        if changed or i is None or old[0][i] != new[0][j]:
+            columns.append(new[0][j])
+            cells += changed
+    other = [c for c in columns if c.strip().lower() not in STAMP_COLUMNS]
+    if other:
+        problems.append("columns other than source name and comment[sdrf annotation tool] changed: " + ", ".join(other))
+    return {"columns": columns, "cells_changed": cells}, problems
+
+
+# --- review ---------------------------------------------------------------------------------------
+
+
+def append(sdrf, record, *args):
+    """Run `sdrf-tools provenance append`; raise ProvenanceError with its message when it refuses."""
+    cmd = ["sdrf-tools", "provenance", "append", str(sdrf), "--record", str(record), *map(str, args)]
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise ProvenanceError((done.stderr or done.stdout).strip() or f"exit status {done.returncode}")
+    print(done.stdout.strip())
+
+
+def report_text(path):
+    """The report text as the pipeline reads it (readReview): a markdown code fence around it removed."""
+    text = Path(path).read_text(encoding="utf-8-sig", errors="replace").strip()
+    if text.startswith("```"):
+        text = re.sub(r"```$", "", re.sub(r"^```[A-Za-z]*", "", text, count=1), count=1).strip()
+    return text
+
+
+def read_report(path):
+    """The report as the pipeline reads it (readReview): JSON, possibly in a markdown code fence."""
+    try:
+        report = json.loads(report_text(path))
+    except json.JSONDecodeError:
+        return None
+    return report if isinstance(report, dict) else None
+
+
+def digest(path):
+    """The SDRF digest of sdrf-tools: SHA-256 of the content with CRLF folded to LF."""
+    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def report_findings(report):
+    findings = report.get("findings") if report else None
+    result = []
+    for f in findings if isinstance(findings, list) else []:
+        if not isinstance(f, dict):
+            continue
+        field = {k: (str(f.get(k)).strip() if f.get(k) not in (None, "") else "") or "unspecified" for k in ("severity", "category", "location")}
+        field["severity"] = field["severity"].lower()
+        result.append({**field, "resolution": "open"})
+    return result
+
+
+def last_review(record_path):
+    """(index, number of findings) of the last review entry of a record, or None."""
+    entries = json.loads(Path(record_path).read_text(encoding="utf-8")).get("entries") or []
+    for entry in reversed(entries):
+        if entry.get("step") == "review":
+            return entry["index"], len(entry.get("review", {}).get("findings", []))
+    return None
+
+
+def refusal(error):
+    return str(error).removeprefix("error: ").splitlines()[0]
+
+
+def append_review(args, record, actor):
+    report_args = ["--step", "review", *actor, "--evidence", args.manifest]
+    try:
+        append(args.sdrf, record, *report_args, "--review-report", args.review)
+        return
+    except ProvenanceError as e:
+        reason = refusal(e)
+    report = read_report(args.review)
+    raw = Path(args.review).read_text(encoding="utf-8-sig", errors="replace").strip()
+    if report is not None and raw.startswith("```"):
+        # readReview accepts a fenced report: pass the JSON inside, so that sdrf-tools still checks it
+        plain = Path("review_report.json")
+        plain.write_text(report_text(args.review) + "\n", encoding="utf-8")
+        note = f"report_sha256 is the digest of the JSON inside the code fence of {Path(args.review).name}"
+        try:
+            append(args.sdrf, record, *report_args, "--review-report", plain, "--note", note)
+            return
+        except ProvenanceError as e:
+            reason = refusal(e)
+    verdict = str(report.get("verdict", "")).strip().upper() if report else ""
+    context = report.get("reviewer_context") if report else None
+    independent = isinstance(context, dict) and context.get("independent") is True
+    findings_file = Path("review_findings.json")
+    findings_file.write_text(json.dumps(report_findings(report), indent=2) + "\n", encoding="utf-8")
+    note = (f"recorded as FAIL: sdrf-tools refused the review report ({reason}), so it is not a valid review of "
+            f"this content; the report's own verdict: {verdict or 'unreadable'}")
+    print(f"WARNING: {args.pxd}: review {note}", file=sys.stderr)
+    append(
+        args.sdrf, record, "--step", "review", *actor, "--verdict", "FAIL", *(["--independent"] if independent else []),
+        "--findings", findings_file, "--evidence", args.manifest, "--note", note[:2000],
+    )
+
+
+def continues(record, baseline):
+    """Whether a published record ends with the content of BASELINE."""
+    try:
+        entries = json.loads(Path(record).read_text(encoding="utf-8-sig")).get("entries") or []
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(entries) and isinstance(entries[-1], dict) and entries[-1].get("sha256_after") == digest(baseline)
+
+
+def review(args):
+    record = Path(f"{args.pxd}.provenance.json")
+    producer = ["--actor-kind", "agent", "--actor-name", PRODUCER, "--role", "producer", "--model", args.producer_model, "--version", args.version]
+    pipeline = ["--actor-kind", "pipeline", "--actor-name", PIPELINE, "--role", "maintainer", "--version", args.version]
+    reviewer = ["--actor-kind", "agent", "--actor-name", REVIEWER, "--role", "reviewer", "--model", args.reviewer_model, "--version", args.version]
+    step = args.step
+    # Read the earlier record before writing ours: it can be staged under the same name, as a link
+    earlier = Path(args.record).read_bytes() if args.record else None
+    record.unlink(missing_ok=True)
+    if earlier is not None:
+        record.write_bytes(earlier)
+    if step == "revise":
+        if not record.exists():
+            raise ProvenanceError("no record from the earlier review to continue")
+        reviewed = last_review(record)
+        addresses = [f"{reviewed[0]}:{k}" for k in range(reviewed[1])] if reviewed else []
+        append(args.sdrf, record, "--step", "revise", *producer, "--diff-from", args.previous, "--evidence", args.manifest, *(["--addresses", *addresses] if addresses else []))
+    elif step == "refine":
+        if not args.baseline:
+            raise ProvenanceError("--step refine needs --baseline")
+        with tempfile.TemporaryDirectory() as tmp:
+            # The record names the SDRF it is for: the baseline goes under that name
+            base = Path(tmp) / Path(args.sdrf).name
+            base.write_bytes(Path(args.baseline).read_bytes())
+            if record.exists() and not continues(record, base):
+                print(f"WARNING: {args.pxd}: the published provenance record does not end with the existing SDRF; "
+                      "starting a new record with an import entry", file=sys.stderr)
+                record.unlink()
+            if not record.exists():
+                append(base, record, "--step", "import", *pipeline, "--dataset", args.pxd, "--note", "the existing SDRF that refine mode starts from")
+            append(args.sdrf, record, "--step", "annotate", *producer, "--diff-from", base, "--evidence", args.manifest, "--note", "refine mode: the existing SDRF re-annotated (existing annotation: fix)")
+    elif record.exists():
+        raise ProvenanceError(f"--record continues a record only with --step revise or refine, not {step}")
+    elif step == "annotate":
+        append(args.sdrf, record, "--step", "annotate", *producer, "--evidence", args.manifest)
+    elif step == "import":
+        append(args.sdrf, record, "--step", "import", *pipeline, "--evidence", args.manifest, "--note", "existing SDRF reviewed by the pipeline as it is (--review_existing)")
+    append_review(args, record, reviewer)
+
+
+def stamp(args):
+    changes, problems = stamp_changes(args.before, args.sdrf)
+    if problems:
+        raise ProvenanceError("; ".join(problems))
+    if not changes["columns"]:
+        print(f"{args.pxd}: the stamp changed nothing; no stamp entry")
+        return
+    pipeline = ["--actor-kind", "pipeline", "--actor-name", PIPELINE, "--role", "maintainer", "--version", args.version]
+    append(
+        args.sdrf, Path(f"{args.pxd}.provenance.json"), "--step", "stamp", *pipeline, "--diff-from", args.before,
+        "--columns", *changes["columns"], "--cells-changed", changes["cells_changed"], "--evidence", args.manifest,
+    )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    r = sub.add_parser("review")
+    r.add_argument("pxd")
+    r.add_argument("--step", required=True, choices=["annotate", "import", "refine", "revise"])
+    r.add_argument("--sdrf", required=True)
+    r.add_argument("--manifest", required=True)
+    r.add_argument("--review", required=True)
+    r.add_argument("--record")
+    r.add_argument("--previous")
+    r.add_argument("--baseline")
+    r.add_argument("--producer-model", required=True)
+    r.add_argument("--reviewer-model", required=True)
+    r.add_argument("--version", required=True)
+    s = sub.add_parser("stamp-check")
+    s.add_argument("before")
+    s.add_argument("after")
+    t = sub.add_parser("stamp")
+    t.add_argument("pxd")
+    t.add_argument("--before", required=True)
+    t.add_argument("--sdrf", required=True)
+    t.add_argument("--manifest", required=True)
+    t.add_argument("--version", required=True)
+    args = parser.parse_args(argv)
+
+    if args.command == "stamp-check":
+        changes, problems = stamp_changes(args.before, args.after)
+        if problems:
+            print("ERROR: the stamp may change only source name and comment[sdrf annotation tool]: " + "; ".join(problems), file=sys.stderr)
+            return 1
+        print(json.dumps(changes))
+        return 0
+    if args.command == "stamp":
+        try:
+            stamp(args)
+        except ProvenanceError as e:
+            print(f"ERROR: no stamp entry for {args.pxd}: {e}", file=sys.stderr)
+            return 1
+        return 0
+    if args.step == "revise" and not args.previous:
+        parser.error("--step revise needs --previous")
+    try:
+        review(args)
+    except ProvenanceError as e:
+        Path(f"{args.pxd}.provenance.json").unlink(missing_ok=True)
+        print(f"WARNING: no provenance record for {args.pxd}: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

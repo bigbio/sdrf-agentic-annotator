@@ -30,3 +30,17 @@ def test_a_file_without_a_source_name_column_is_left_alone():
     rows = [["assay name", "comment[data file]"], ["a", "a.raw"]]
     out, pairs = sdrf_stamp.name_samples(rows, "PXD000001")
     assert out == rows and pairs == []
+
+
+def test_quotes_in_cells_are_kept_as_they_are(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    src = tmp_path / "in.tsv"
+    src.write_text('source name\tcharacteristics[organism]\na\t5" end\nb\t"quoted"\n')
+    dst = tmp_path / "out.tsv"
+    script = Path(sdrf_stamp.__file__)
+    subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
+    rows = [line.split("\t") for line in dst.read_text().splitlines()]
+    assert [r[1] for r in rows[1:]] == ['5" end', '"quoted"']

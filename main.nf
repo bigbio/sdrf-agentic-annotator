@@ -41,17 +41,25 @@ output {
             r.evidence >> "${r.pxd}/${r.evidence.name}"
         }
     }
+    // the provenance record after each review (none when sdrf-tools has no provenance command)
     reviewed {
-        path { r -> r.review >> "${r.pxd}/${r.review.name}" }
+        path { r ->
+            r.review >> "${r.pxd}/${r.review.name}"
+            r.provenance >> "${r.pxd}/${r.pxd}.provenance.json"
+        }
     }
     coverage {
         path { r -> r.coverage >> "${r.pxd}/${r.coverage.name}" }
     }
-    // the passing SDRF with the pipeline in its annotation tool column, validated with parse_sdrf
+    // the passing SDRF with the pipeline in its annotation tool column, validated with parse_sdrf, with its
+    // evidence manifest and provenance record (checked with `sdrf-tools provenance check`): the files of a dataset PR
     final_sdrf {
         path { r ->
             r.sdrf >> "${r.pxd}/final/${r.sdrf.name}"
+            r.manifest >> "${r.pxd}/final/${r.manifest.name}"
+            r.provenance >> "${r.pxd}/final/${r.pxd}.provenance.json"
             r.validation >> "${r.pxd}/final/${r.validation.name}"
+            r.check >> "${r.pxd}/final/${r.check.name}"
             r.names >> "${r.pxd}/final/${r.names.name}"
         }
     }
@@ -70,6 +78,7 @@ output {
         path { r ->
             r.review >> "${r.pxd}/${r.dir}/${r.review.name}"
             r.coverage >> "${r.pxd}/${r.dir}/${r.coverage.name}"
+            r.provenance >> "${r.pxd}/${r.dir}/${r.pxd}.provenance.json"
         }
     }
     summary {

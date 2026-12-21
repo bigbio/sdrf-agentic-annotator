@@ -31,7 +31,7 @@ SUBWORKFLOW FOR PIPELINE COMPLETION
 
 workflow PIPELINE_COMPLETION {
     take:
-    summary // path: summary.tsv or refine_summary.tsv, both with `pxd` and `final_verdict` columns
+    summary // path: summary.tsv or refine_summary.tsv, both with `pxd`, `final_verdict` and `final_output` columns
 
     main:
     // A final FAIL is a content outcome, not an infrastructure error: warn, and stop only on request
@@ -40,6 +40,7 @@ workflow PIPELINE_COMPLETION {
         def noReview = rows.findAll { r -> r.final_verdict == 'NO_REVIEW' }.collect { r -> r.pxd }
         def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW']) }.collect { r -> r.pxd }
         def lowConf = rows.findAll { r -> r.final_verdict == 'LOW_CONF' }.collect { r -> r.pxd }
+        def notStamped = rows.findAll { r -> r.final_output == 'failed' }.collect { r -> r.pxd }
         if (notPass) {
             log.warn(
                 "Final review did not pass for ${notPass.size()} PXD(s): ${notPass.join(', ')}. " + "This is a content outcome, not an infrastructure error. See ${tsv.name} and review reports."
@@ -55,10 +56,15 @@ workflow PIPELINE_COMPLETION {
                 "Final verdict is LOW_CONF for ${lowConf.size()} PXD(s): ${lowConf.join(', ')}. " + "Accepted and passed on; revisit if you want a stronger annotation."
             )
         }
-        if (isTrue(params.exit_on_review_fail) && (notPass || noReview)) {
-            def failed = notPass + noReview
+        if (notStamped) {
+            log.warn(
+                "The stamp step failed for ${notStamped.size()} PXD(s): ${notStamped.join(', ')}. " + "Their SDRF passed review but has no final/ folder: the stamped SDRF did not validate, the stamp changed other columns, or the provenance check failed. See the SDRF_STAMP error in the log."
+            )
+        }
+        if (isTrue(params.exit_on_review_fail) && (notPass || noReview || notStamped)) {
+            def failed = notPass + noReview + notStamped
             error(
-                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish counts as not passed."
+                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict or no final output: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish, or whose stamp step failed, counts as not passed."
             )
         }
     }
@@ -138,6 +144,17 @@ def readDeliverable(path) {
     catch (_e: Exception) {
         return [deliverable: true, reason: 'the check could not be read']
     }
+}
+
+// The provenance record published next to an SDRF (<stem>.provenance.json, the name sdrf-tools gives it), or
+// null: refine mode continues it when the samplesheet's ref_sdrf has one.
+def publishedRecord(sdrf) {
+    if (!sdrf) {
+        return null
+    }
+    def f = file(sdrf as String)
+    def name = f.name.toLowerCase().endsWith('.sdrf.tsv') ? f.name.substring(0, f.name.length() - '.sdrf.tsv'.length()) : f.baseName
+    return fileIfExists(f.parent, "${name}.provenance.json")
 }
 
 def fileIfExists(dir, name) {
@@ -224,6 +241,12 @@ def readSummary(tsv) {
     }
     def header = lines[0].split('\t') as List
     return lines.drop(1).collect { line -> [header, line.split('\t', -1) as List].transpose().collectEntries() }
+}
+
+// final_output of a stamped SDRF, from its <pxd>.provenance_check.txt: `stamped_unchecked` when the image's
+// sdrf-tools has no provenance command (the check file says it was skipped), else `stamped`
+def finalOutput(check) {
+    return check && file(check as String).text.startsWith('Skipped') ? 'stamped_unchecked' : 'stamped'
 }
 
 // Boolean parameter value. On the command line, `--revise false` arrives as the string 'false'.

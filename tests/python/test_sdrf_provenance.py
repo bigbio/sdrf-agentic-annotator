@@ -1,0 +1,416 @@
+"""Tests for bin/sdrf_provenance.py. Run with: PYTHONPATH=bin python -m pytest tests/python
+
+`sdrf-tools` is mocked by a script on PATH that logs its arguments and answers like `provenance append`.
+The tests at the end run the real command when the sdrf-tools on PATH has it (bigbio/sdrf-skills#244), and
+are skipped otherwise."""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+import sdrf_provenance
+
+HEADER = "source name\tcharacteristics[organism]\tcomment[data file]\tcomment[sdrf annotation tool]\n"
+SDRF = HEADER + "a\thomo sapiens\ta.raw\tmanual curation\nb\thomo sapiens\tb.raw\tmanual curation\n"
+
+FAKE = r"""#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+if "--review-report" in sys.argv and os.environ.get("FAKE_REFUSE_REPORT"):
+    print("error: report.json is not a valid review report: verdict must be one of PASS, FAIL", file=sys.stderr)
+    sys.exit(2)
+if os.environ.get("FAKE_REFUSE_STEP") and os.environ["FAKE_REFUSE_STEP"] in sys.argv:
+    print("error: the entry would make the record invalid", file=sys.stderr)
+    sys.exit(2)
+record = sys.argv[sys.argv.index("--record") + 1]
+entries = json.load(open(record))["entries"] if os.path.exists(record) else []
+step = sys.argv[sys.argv.index("--step") + 1]
+entry = {"index": len(entries), "step": step}
+if step == "review":
+    entry["review"] = {"findings": [{"severity": "blocker"}, {"severity": "minor"}]}
+entries.append(entry)
+json.dump({"entries": entries}, open(record, "w"))
+print(f"{record}: entries[{len(entries) - 1}] {step}")
+"""
+
+
+@pytest.fixture
+def tools(tmp_path, monkeypatch):
+    """A mocked sdrf-tools; returns a function giving the argument lists of its calls."""
+    bin_dir = tmp_path / "fakebin"
+    bin_dir.mkdir()
+    fake = bin_dir / "sdrf-tools"
+    fake.write_text(FAKE.replace("#!/usr/bin/env python3", f"#!{sys.executable}"))
+    fake.chmod(0o755)
+    log = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    monkeypatch.delenv("FAKE_REFUSE_REPORT", raising=False)
+    monkeypatch.delenv("FAKE_REFUSE_STEP", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def review_args(tmp_path, step, *extra, report='{"verdict": "PASS"}'):
+    sdrf = write(tmp_path / "in" / "PXD1.sdrf.tsv", SDRF)
+    manifest = write(tmp_path / "in" / "PXD1.evidence.json", "{}")
+    review = write(tmp_path / "in" / "PXD1.review.json", report)
+    return ["review", "PXD1", "--step", step, "--sdrf", str(sdrf), "--manifest", str(manifest), "--review", str(review),
+            "--producer-model", "google/model-a", "--reviewer-model", "google/model-b", "--version", "0.1.0dev", *extra]
+
+
+def option(call, name):
+    return call[call.index(name) + 1]
+
+
+# --- stamp-check ----------------------------------------------------------------------------------
+
+
+def test_the_stamp_changes_only_source_name_and_the_annotation_tool(tmp_path):
+    before = write(tmp_path / "before.tsv", SDRF)
+    after = write(tmp_path / "after.tsv", SDRF.replace("a\thomo", "PXD1-Sample-1\thomo").replace("manual curation", "NT=sdrf-agentic-annotator;VV=v1"))
+    changes, problems = sdrf_provenance.stamp_changes(before, after)
+    assert problems == []
+    assert changes == {"columns": ["source name", "comment[sdrf annotation tool]"], "cells_changed": 3}
+
+
+def test_an_added_annotation_tool_column_counts_every_row(tmp_path):
+    plain = "source name\tcomment[data file]\na\ta.raw\nb\tb.raw\n"
+    stamped = "source name\tcomment[data file]\tcomment[sdrf annotation tool]\na\ta.raw\tNT=x\nb\tb.raw\tNT=x\n"
+    changes, problems = sdrf_provenance.stamp_changes(write(tmp_path / "b.tsv", plain), write(tmp_path / "a.tsv", stamped))
+    assert problems == [] and changes == {"columns": ["comment[sdrf annotation tool]"], "cells_changed": 2}
+
+
+def test_a_stamp_that_changes_another_column_or_the_rows_is_refused(tmp_path, capsys):
+    before = write(tmp_path / "before.tsv", SDRF)
+    after = write(tmp_path / "after.tsv", SDRF.replace("b.raw", "c.raw"))
+    _, problems = sdrf_provenance.stamp_changes(before, after)
+    assert problems == ["columns other than source name and comment[sdrf annotation tool] changed: comment[data file]"]
+    assert sdrf_provenance.main(["stamp-check", str(before), str(after)]) == 1
+    assert "comment[data file]" in capsys.readouterr().err
+    fewer = write(tmp_path / "fewer.tsv", SDRF.rsplit("b\t", 1)[0])
+    _, problems = sdrf_provenance.stamp_changes(before, fewer)
+    assert problems == ["the number of rows changed from 2 to 1"]
+
+
+def test_stamp_check_prints_the_changes_and_ignores_line_endings(tmp_path, capsys):
+    before = write(tmp_path / "before.tsv", SDRF.replace("\n", "\r\n"))
+    after = write(tmp_path / "after.tsv", SDRF)
+    assert sdrf_provenance.main(["stamp-check", str(before), str(after)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"columns": [], "cells_changed": 0}
+
+
+def test_stamp_check_sees_changed_quotes_in_other_columns(tmp_path, capsys):
+    before = write(tmp_path / "before.tsv", SDRF.replace("homo sapiens", '"homo sapiens"'))
+    after = write(tmp_path / "after.tsv", SDRF)
+    assert sdrf_provenance.main(["stamp-check", str(before), str(after)]) == 1
+    assert "characteristics[organism]" in capsys.readouterr().err
+
+
+def test_a_removed_column_is_refused(tmp_path):
+    before = write(tmp_path / "before.tsv", SDRF)
+    after = write(tmp_path / "after.tsv", "".join("\t".join(line.split("\t")[:3]) + "\n" for line in SDRF.splitlines()))
+    _, problems = sdrf_provenance.stamp_changes(before, after)
+    assert problems == ["columns removed: comment[sdrf annotation tool]"]
+
+
+# --- review ---------------------------------------------------------------------------------------
+
+
+def test_annotate_starts_the_record_with_the_producer_then_the_review(tmp_path, tools):
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 0
+    annotate, review = tools()
+    assert annotate[:3] == ["provenance", "append", str(tmp_path / "in" / "PXD1.sdrf.tsv")]
+    assert option(annotate, "--record") == "PXD1.provenance.json"
+    assert option(annotate, "--step") == "annotate"
+    assert (option(annotate, "--actor-kind"), option(annotate, "--actor-name"), option(annotate, "--role")) == ("agent", "sdrf-annotate", "producer")
+    assert (option(annotate, "--model"), option(annotate, "--version")) == ("google/model-a", "0.1.0dev")
+    assert option(annotate, "--evidence") == str(tmp_path / "in" / "PXD1.evidence.json")
+    assert option(review, "--step") == "review"
+    assert (option(review, "--actor-name"), option(review, "--role"), option(review, "--model")) == ("sdrf-adversarial-review", "reviewer", "google/model-b")
+    assert option(review, "--review-report") == str(tmp_path / "in" / "PXD1.review.json")
+    assert (tmp_path / "work" / "PXD1.provenance.json").exists()
+
+
+def test_import_is_written_by_the_pipeline_as_maintainer(tmp_path, tools):
+    assert sdrf_provenance.main(review_args(tmp_path, "import")) == 0
+    first = tools()[0]
+    assert option(first, "--step") == "import"
+    assert (option(first, "--actor-kind"), option(first, "--actor-name"), option(first, "--role")) == ("pipeline", "sdrf-agentic-annotator", "maintainer")
+    assert "--model" not in first
+
+
+def test_only_revise_continues_an_earlier_record(tmp_path, tools, capsys):
+    earlier = write(tmp_path / "ref" / "PXD1.provenance.json", json.dumps({"entries": [{"index": 0, "step": "annotate"}]}))
+    assert sdrf_provenance.main(review_args(tmp_path, "import", "--record", str(earlier))) == 1
+    assert tools() == []
+    assert not (tmp_path / "work" / "PXD1.provenance.json").exists()
+    assert "only with --step revise or refine" in capsys.readouterr().err
+
+
+def test_refine_imports_the_baseline_under_the_sdrf_name_then_annotates(tmp_path, tools):
+    baseline = write(tmp_path / "base" / "PXD1.baseline.sdrf.tsv", SDRF.replace("homo sapiens", "mus musculus"))
+    assert sdrf_provenance.main(review_args(tmp_path, "refine", "--baseline", str(baseline))) == 0
+    imported, annotate, review = tools()
+    assert option(imported, "--step") == "import" and imported[2].endswith("/PXD1.sdrf.tsv")
+    assert option(imported, "--dataset") == "PXD1"
+    assert option(annotate, "--step") == "annotate" and option(annotate, "--diff-from") == imported[2]
+    assert option(review, "--step") == "review"
+
+
+def test_revise_addresses_every_finding_of_the_last_review_without_a_resolution(tmp_path, tools):
+    earlier = write(tmp_path / "earlier" / "PXD1.provenance.json", json.dumps({"entries": [
+        {"index": 0, "step": "annotate"},
+        {"index": 1, "step": "review", "review": {"findings": [{"severity": "blocker"}, {"severity": "important"}, {"severity": "minor"}]}},
+    ]}))
+    previous = write(tmp_path / "previous" / "PXD1.sdrf.tsv", SDRF)
+    args = review_args(tmp_path, "revise", "--record", str(earlier), "--previous", str(previous))
+    assert sdrf_provenance.main(args) == 0
+    revise, review = tools()
+    assert option(revise, "--step") == "revise"
+    assert (option(revise, "--actor-name"), option(revise, "--role"), option(revise, "--model")) == ("sdrf-annotate", "producer", "google/model-a")
+    assert option(revise, "--diff-from") == str(previous)
+    assert revise[revise.index("--addresses") + 1:revise.index("--addresses") + 4] == ["1:0", "1:1", "1:2"]
+    assert not any("=" in a for a in revise if ":" in a and a[0].isdigit())
+    assert option(review, "--step") == "review"
+    # The earlier record is another task's file: it is copied, never written through
+    assert len(json.loads(earlier.read_text())["entries"]) == 2
+
+
+def test_revise_without_an_earlier_record_writes_nothing(tmp_path, tools, capsys):
+    previous = write(tmp_path / "previous" / "PXD1.sdrf.tsv", SDRF)
+    assert sdrf_provenance.main(review_args(tmp_path, "revise", "--previous", str(previous))) == 1
+    assert tools() == []
+    assert not (tmp_path / "work" / "PXD1.provenance.json").exists()
+    assert "no record from the earlier review" in capsys.readouterr().err
+
+
+def test_refine_continues_a_published_record_that_ends_with_the_baseline(tmp_path, tools):
+    baseline = write(tmp_path / "base" / "PXD1.baseline.sdrf.tsv", SDRF.replace("homo sapiens", "mus musculus"))
+    published = write(tmp_path / "base" / "PXD1.provenance.json", json.dumps({"entries": [
+        {"index": 0, "step": "annotate", "sha256_after": "x"},
+        {"index": 1, "step": "stamp", "sha256_after": sdrf_provenance.digest(baseline)},
+    ]}))
+    assert sdrf_provenance.main(review_args(tmp_path, "refine", "--baseline", str(baseline), "--record", str(published))) == 0
+    annotate, review = tools()
+    assert option(annotate, "--step") == "annotate" and option(annotate, "--diff-from").endswith("/PXD1.sdrf.tsv")
+    assert option(review, "--step") == "review"
+    steps = [e["step"] for e in json.loads((tmp_path / "work" / "PXD1.provenance.json").read_text())["entries"]]
+    assert steps == ["annotate", "stamp", "annotate", "review"]
+    # The published record is another task's file: it is copied, never written through
+    assert len(json.loads(published.read_text())["entries"]) == 2
+
+
+def test_refine_sets_aside_a_published_record_of_other_content(tmp_path, tools, capsys):
+    baseline = write(tmp_path / "base" / "PXD1.baseline.sdrf.tsv", SDRF)
+    published = write(tmp_path / "base" / "PXD1.provenance.json", json.dumps({"entries": [{"index": 0, "step": "annotate", "sha256_after": "0" * 64}]}))
+    assert sdrf_provenance.main(review_args(tmp_path, "refine", "--baseline", str(baseline), "--record", str(published))) == 0
+    assert [option(c, "--step") for c in tools()] == ["import", "annotate", "review"]
+    assert "does not end with the existing SDRF" in capsys.readouterr().err
+
+
+def test_a_refused_report_is_recorded_as_a_fail(tmp_path, tools, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_REFUSE_REPORT", "1")
+    report = '{"verdict": "pass", "reviewer_context": {"independent": true}, "findings": [{"severity": "Minor", "category": "format", "location": "row 1"}, {"severity": "minor"}]}'
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate", report=report)) == 0
+    _, refused, review = tools()
+    assert "--review-report" in refused
+    assert option(review, "--verdict") == "FAIL" and "--independent" in review
+    note = option(review, "--note")
+    assert "sdrf-tools refused" in note and "verdict must be one of" in note and "own verdict: PASS" in note
+    findings = json.loads((tmp_path / "work" / option(review, "--findings")).read_text())
+    assert findings == [
+        {"severity": "minor", "category": "format", "location": "row 1", "resolution": "open"},
+        {"severity": "minor", "category": "unspecified", "location": "unspecified", "resolution": "open"},
+    ]
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_a_refused_report_is_independent_only_if_it_says_so(tmp_path, tools, monkeypatch):
+    monkeypatch.setenv("FAKE_REFUSE_REPORT", "1")
+    for context in ('', ', "reviewer_context": {"independent": false}'):
+        report = '{"verdict": "PASS"' + context + "}"
+        assert sdrf_provenance.main(review_args(tmp_path, "annotate", report=report)) == 0
+        review = tools()[-1]
+        assert option(review, "--verdict") == "FAIL" and "--independent" not in review
+
+
+@pytest.mark.parametrize("report", [
+    '```json\n{"verdict": "PASS", "findings": []}\n```',
+    '```json {"verdict": "PASS", "findings": []}```',
+])
+def test_a_fenced_report_is_unwrapped_and_still_checked(tmp_path, tools, report):
+    assert sdrf_provenance.read_report(write(tmp_path / "r.json", report)) == {"verdict": "PASS", "findings": []}
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate", report=report)) == 0
+    calls = tools()
+    assert [option(c, "--step") for c in calls] == ["annotate", "review"]
+    assert option(calls[1], "--review-report") == str(tmp_path / "in" / "PXD1.review.json")
+
+
+def test_a_refused_fenced_report_is_passed_again_unwrapped(tmp_path, tools, monkeypatch):
+    monkeypatch.setenv("FAKE_REFUSE_REPORT", "1")
+    report = '```json\n{"verdict": "PASS", "findings": []}\n```'
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate", report=report)) == 0
+    _, first, unwrapped, review = tools()
+    assert option(unwrapped, "--review-report") == "review_report.json"
+    assert json.loads((tmp_path / "work" / "review_report.json").read_text()) == {"verdict": "PASS", "findings": []}
+    assert option(review, "--verdict") == "FAIL"
+
+
+def test_an_unreadable_report_is_a_fail_without_findings(tmp_path, tools, monkeypatch):
+    monkeypatch.setenv("FAKE_REFUSE_REPORT", "1")
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate", report="not json")) == 0
+    review = tools()[-1]
+    assert option(review, "--verdict") == "FAIL" and "own verdict: unreadable" in option(review, "--note")
+    assert json.loads((tmp_path / "work" / option(review, "--findings")).read_text()) == []
+
+
+def test_a_refused_entry_leaves_no_record(tmp_path, tools, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_REFUSE_STEP", "annotate")
+    assert sdrf_provenance.main(review_args(tmp_path, "annotate")) == 1
+    assert not (tmp_path / "work" / "PXD1.provenance.json").exists()
+    assert "the entry would make the record invalid" in capsys.readouterr().err
+
+
+def test_the_stamp_entry_names_the_changed_columns(tmp_path, tools):
+    before = write(tmp_path / "work" / "reviewed.sdrf.tsv", SDRF)
+    after = write(tmp_path / "work" / "PXD1.sdrf.tsv", SDRF.replace("manual curation", "NT=sdrf-agentic-annotator;VV=v1"))
+    write(tmp_path / "work" / "PXD1.provenance.json", json.dumps({"entries": [{"index": 0, "step": "review"}]}))
+    args = ["stamp", "PXD1", "--before", str(before), "--sdrf", str(after), "--manifest", "PXD1.evidence.json", "--version", "1"]
+    assert sdrf_provenance.main(args) == 0
+    (stamp,) = tools()
+    assert option(stamp, "--step") == "stamp"
+    assert (option(stamp, "--actor-kind"), option(stamp, "--actor-name"), option(stamp, "--role")) == ("pipeline", "sdrf-agentic-annotator", "maintainer")
+    assert stamp[stamp.index("--columns") + 1] == "comment[sdrf annotation tool]"
+    assert option(stamp, "--cells-changed") == "2" and option(stamp, "--diff-from") == str(before)
+
+
+def test_a_stamp_that_changed_nothing_gets_no_entry(tmp_path, tools):
+    same = write(tmp_path / "work" / "PXD1.sdrf.tsv", SDRF)
+    args = ["stamp", "PXD1", "--before", str(same), "--sdrf", str(same), "--manifest", "m.json", "--version", "1"]
+    assert sdrf_provenance.main(args) == 0
+    assert tools() == []
+
+
+# --- the real command (sdrf-skills with bigbio/sdrf-skills#244) -----------------------------------
+
+CHECKS = ["spec_compliance", "ontology_integrity", "source_evidence", "file_mapping", "design_consistency", "omission_safety", "deterministic_validation"]
+
+
+def has_provenance():
+    tool = shutil.which("sdrf-tools")
+    return tool is not None and subprocess.run([tool, "provenance", "--help"], capture_output=True).returncode == 0
+
+
+def report(sdrf, verdict, findings=()):
+    return json.dumps({
+        "schema_version": 1, "artifact": sdrf.name, "verdict": verdict, "summary": "s",
+        "artifact_sha256": hashlib.sha256(sdrf.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+        "reviewer_context": {"independent": True, "context": "a separate pipeline task"},
+        "checks": {c: {"status": "pass", "evidence": "e"} for c in CHECKS}, "findings": list(findings),
+    })
+
+
+@pytest.mark.skipif(not has_provenance(), reason="the sdrf-tools on PATH has no provenance command")
+def test_annotate_revise_and_stamp_pass_the_provenance_check(tmp_path, monkeypatch):
+    manifest = json.dumps({"schema_version": 1, "artifact": "PXD1.sdrf.tsv", "dataset": "PXD1",
+                           "sources": [{"id": "pride", "kind": "repository", "location": "https://www.ebi.ac.uk/pride"}],
+                           "claims": [{"location": "characteristics[organism]", "value": "homo sapiens", "source_ids": ["pride"], "evidence": "record"}]})
+    common = ["--producer-model", "m-a", "--reviewer-model", "m-b", "--version", "0.1.0dev"]
+    finding = {"severity": "blocker", "category": "sample_assignment", "location": "row 2", "message": "m", "evidence": "e"}
+    # Round 0: the annotate task's files and a failing review
+    first = write(tmp_path / "annotate" / "PXD1.sdrf.tsv", SDRF)
+    write(tmp_path / "annotate" / "PXD1.evidence.json", manifest)
+    write(tmp_path / "annotate" / "PXD1.review.json", report(first, "FAIL", [finding]))
+    monkeypatch.chdir(write(tmp_path / "p0" / "x", "").parent)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "annotate", "--sdrf", str(first), "--manifest", str(tmp_path / "annotate" / "PXD1.evidence.json"),
+                                 "--review", str(tmp_path / "annotate" / "PXD1.review.json"), *common]) == 0
+    # Round 1: the revised SDRF passes
+    revised = write(tmp_path / "revised" / "PXD1.sdrf.tsv", SDRF.replace("b\thomo", "c\thomo"))
+    write(tmp_path / "revised" / "PXD1.evidence.json", manifest)
+    write(tmp_path / "revised" / "PXD1.review.json", report(revised, "PASS"))
+    monkeypatch.chdir(write(tmp_path / "p1" / "x", "").parent)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "revise", "--sdrf", str(revised), "--manifest", str(tmp_path / "revised" / "PXD1.evidence.json"),
+                                 "--review", str(tmp_path / "revised" / "PXD1.review.json"), "--record", str(tmp_path / "p0" / "PXD1.provenance.json"),
+                                 "--previous", str(first), *common]) == 0
+    # The stamp, in its own task directory
+    stamp = tmp_path / "stamp"
+    monkeypatch.chdir(write(stamp / "reviewed.sdrf.tsv", revised.read_text()).parent)
+    shutil.copy(tmp_path / "p1" / "PXD1.provenance.json", stamp / "PXD1.provenance.json")
+    shutil.copy(tmp_path / "revised" / "PXD1.evidence.json", stamp / "PXD1.evidence.json")
+    write(stamp / "PXD1.sdrf.tsv", revised.read_text().replace("a\thomo", "PXD1-Sample-1\thomo").replace("manual curation", "NT=sdrf-agentic-annotator;VV=v0.1.0dev"))
+    assert sdrf_provenance.main(["stamp", "PXD1", "--before", "reviewed.sdrf.tsv", "--sdrf", "PXD1.sdrf.tsv", "--manifest", "PXD1.evidence.json", "--version", "0.1.0dev"]) == 0
+    check = subprocess.run(["sdrf-tools", "provenance", "check", "PXD1.sdrf.tsv", "--require-review", "--evidence", "PXD1.evidence.json", "--json"],
+                           capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
+    record = json.loads((stamp / "PXD1.provenance.json").read_text())
+    assert [e["step"] for e in record["entries"]] == ["annotate", "review", "revise", "review", "stamp"]
+    assert record["entries"][2]["addresses"] == [{"entry": 1, "finding": 0}]
+    assert record["entries"][4]["changes"]["columns"] == ["source name", "comment[sdrf annotation tool]"]
+
+
+MANIFEST = json.dumps({"schema_version": 1, "artifact": "PXD1.sdrf.tsv", "dataset": "PXD1",
+                       "sources": [{"id": "pride", "kind": "repository", "location": "https://www.ebi.ac.uk/pride"}],
+                       "claims": [{"location": "characteristics[organism]", "value": "homo sapiens", "source_ids": ["pride"], "evidence": "record"}]})
+
+
+@pytest.mark.skipif(not has_provenance(), reason="the sdrf-tools on PATH has no provenance command")
+@pytest.mark.parametrize("change", ["artifact_sha256", "independent"])
+def test_a_refused_pass_report_fails_the_provenance_check(tmp_path, monkeypatch, change):
+    sdrf = write(tmp_path / "in" / "PXD1.sdrf.tsv", SDRF)
+    write(tmp_path / "in" / "PXD1.evidence.json", MANIFEST)
+    body = json.loads(report(sdrf, "PASS"))
+    if change == "artifact_sha256":
+        body["artifact_sha256"] = "0" * 64
+    else:
+        body["reviewer_context"]["independent"] = False
+    write(tmp_path / "in" / "PXD1.review.json", json.dumps(body))
+    monkeypatch.chdir(write(tmp_path / "work" / "x", "").parent)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "annotate", "--sdrf", str(sdrf), "--manifest", str(tmp_path / "in" / "PXD1.evidence.json"),
+                                 "--review", str(tmp_path / "in" / "PXD1.review.json"), "--producer-model", "m-a", "--reviewer-model", "m-b", "--version", "1"]) == 0
+    entry = json.loads((tmp_path / "work" / "PXD1.provenance.json").read_text())["entries"][1]
+    assert entry["review"]["verdict"] == "FAIL"
+    assert entry["review"]["independent"] is (change == "artifact_sha256")
+    check = subprocess.run(["sdrf-tools", "provenance", "check", str(sdrf), "--record", "PXD1.provenance.json", "--require-review",
+                            "--evidence", str(tmp_path / "in" / "PXD1.evidence.json")], capture_output=True, text=True)
+    assert check.returncode != 0
+
+
+@pytest.mark.skipif(not has_provenance(), reason="the sdrf-tools on PATH has no provenance command")
+def test_refine_of_a_published_record_passes_the_check_with_the_base_record(tmp_path, monkeypatch):
+    # The published dataset: an SDRF with its record
+    pub = tmp_path / "pub"
+    published = write(pub / "PXD1.sdrf.tsv", SDRF)
+    write(pub / "PXD1.evidence.json", MANIFEST)
+    write(pub / "PXD1.review.json", report(published, "PASS"))
+    monkeypatch.chdir(pub)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "annotate", "--sdrf", "PXD1.sdrf.tsv", "--manifest", "PXD1.evidence.json",
+                                 "--review", "PXD1.review.json", "--producer-model", "m-a", "--reviewer-model", "m-b", "--version", "1"]) == 0
+    # Refine mode: the frozen baseline, the refined SDRF and its passing review
+    baseline = write(tmp_path / "base" / "PXD1.baseline.sdrf.tsv", SDRF)
+    refined = write(tmp_path / "refined" / "PXD1.sdrf.tsv", SDRF.replace("b\thomo", "c\thomo"))
+    write(tmp_path / "refined" / "PXD1.evidence.json", MANIFEST)
+    write(tmp_path / "refined" / "PXD1.review.json", report(refined, "PASS"))
+    monkeypatch.chdir(write(tmp_path / "work" / "x", "").parent)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "refine", "--sdrf", str(refined), "--manifest", str(tmp_path / "refined" / "PXD1.evidence.json"),
+                                 "--review", str(tmp_path / "refined" / "PXD1.review.json"), "--record", str(pub / "PXD1.provenance.json"),
+                                 "--baseline", str(baseline), "--producer-model", "m-a", "--reviewer-model", "m-b", "--version", "1"]) == 0
+    record = json.loads((tmp_path / "work" / "PXD1.provenance.json").read_text())
+    assert [e["step"] for e in record["entries"]] == ["annotate", "review", "annotate", "review"]
+    check = subprocess.run(["sdrf-tools", "provenance", "check", str(refined), "--record", "PXD1.provenance.json", "--require-review",
+                            "--evidence", str(tmp_path / "refined" / "PXD1.evidence.json"), "--base-sdrf", str(published),
+                            "--base-record", str(pub / "PXD1.provenance.json")], capture_output=True, text=True)
+    assert check.returncode == 0, check.stdout + check.stderr
