@@ -186,6 +186,25 @@ def publishedRecord(sdrf) {
     return fileIfExists(f.parent, "${name}.provenance.json")
 }
 
+// The text of a file with one character per byte (ISO-8859-1), so that line endings can be found and changed
+// without decoding the file
+def byteText(path) {
+    def f = (path instanceof java.nio.file.Path) ? path : file(path as String)
+    return new String(f.bytes, 'ISO-8859-1')
+}
+
+// Whether an SDRF has a line that ends in a CR not followed by LF. sdrf-tools reads an SDRF with only CRLF
+// folded, so it cannot diff such an SDRF: LF_LINE_ENDINGS gives it LF line endings before its first review.
+def hasLoneCr(path) {
+    return byteText(path).replace('\r\n', '').contains('\r')
+}
+
+// The SDRF digest of sdrf-tools (the sha256 of the content with CRLF folded to LF)
+def sdrfDigest(path) {
+    def folded = byteText(path).replace('\r\n', '\n').getBytes('ISO-8859-1')
+    return java.security.MessageDigest.getInstance('SHA-256').digest(folded).encodeHex().toString()
+}
+
 def fileIfExists(dir, name) {
     def f = dir.resolve(name as String)
     return f.exists() ? f : null

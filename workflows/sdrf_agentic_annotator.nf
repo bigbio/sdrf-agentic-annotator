@@ -15,6 +15,8 @@ include { REVIEW_REVISE } from '../subworkflows/local/review_revise'
 include { SUMMARISE_REVIEWS } from '../subworkflows/local/summarise_reviews'
 include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
+include { LF_LINE_ENDINGS as LF_BASELINE } from '../subworkflows/local/lf_line_endings'
+include { LF_LINE_ENDINGS as LF_AGENT } from '../subworkflows/local/lf_line_endings'
 include { existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
@@ -48,17 +50,21 @@ workflow SDRF_AGENTIC_ANNOTATOR {
 
     if (isTrue(params.refine)) {
         // The existing SDRF is the samplesheet's ref_sdrf, else the one in bigbio/sdrf-annotated-datasets
-        ch_has_ref = ch_samplesheet
-            .filter { r -> r.ref_sdrf }
-            .map { r -> record(pxd: r.pxd, baseline: r.ref_sdrf) }
         ch_fetched = SDRF_FETCH_BASELINE(ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd })
+        // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null
+        ch_existing = ch_samplesheet
+            .filter { r -> r.ref_sdrf }
+            .map { r -> record(pxd: r.pxd, baseline: r.ref_sdrf, base_record: publishedRecord(r.ref_sdrf)) }
+            .mix(ch_fetched.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) })
+        // An existing SDRF without a published record starts a new record: one with CR line endings gets LF ones
+        // first. One with a record keeps its bytes, as the record's digests are of them.
+        ch_lf_baseline = LF_BASELINE(ch_existing.filter { r -> !r.base_record }.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }).sdrf
         // The baseline that is scored and published, and a separate copy for the refine agent
-        ch_frozen = SDRF_FREEZE_BASELINE(ch_has_ref.mix(ch_fetched).map { r -> record(pxd: r.pxd, baseline: r.baseline) })
-        // The published provenance record of the existing SDRF (next to ref_sdrf, or fetched with it), or null
-        ch_base_record = ch_has_ref
-            .map { r -> record(pxd: r.pxd, base_record: publishedRecord(r.baseline)) }
-            .mix(ch_fetched.map { r -> record(pxd: r.pxd, base_record: r.base_record) })
-        ch_sdrf = SDRF_REFINE(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) })
+        ch_frozen = SDRF_FREEZE_BASELINE(
+            ch_existing.filter { r -> r.base_record }.map { r -> record(pxd: r.pxd, baseline: r.baseline) }.mix(ch_lf_baseline.map { r -> record(pxd: r.pxd, baseline: r.sdrf) })
+        )
+        ch_base_record = ch_existing.map { r -> record(pxd: r.pxd, base_record: r.base_record) }
+        ch_sdrf = LF_AGENT(SDRF_REFINE(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) })).sdrf
 
         // Refine mode revises the refined SDRF at most once. Its provenance record continues the published
         // record of the existing SDRF when that ends with it, else starts with an import of the existing SDRF;
@@ -89,7 +95,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         // Review an SDRF that is already annotated (the folder of an earlier annotate task, `ref_dir`):
         // no annotate step; the review, revise and stamp steps are those of annotate mode. The provenance record
         // starts with an import entry by the pipeline (a <pxd>.provenance.json in ref_dir is not continued).
-        ch_sdrf = ch_samplesheet
+        ch_existing_sdrf = ch_samplesheet
             .filter { r -> r.ref_dir }
             .map { r -> existingSdrf(r.pxd, r.ref_dir) }
             .filter { m ->
@@ -99,6 +105,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
                 m.manifest != null
             }
             .map { m -> record(pxd: m.pxd, sdrf: m.sdrf, manifest: m.manifest, validation: m.validation, report: m.report, samples: m.samples, technical: m.technical, evidence: m.evidence, origin: 'import', provenance: null, baseline: null) }
+        ch_sdrf = LF_AGENT(ch_existing_sdrf).sdrf
         REVIEW_REVISE(ch_sdrf, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary
@@ -124,7 +131,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
                 !isTrue(params.skip_undeliverable) || d.deliverable
             }.map { r -> record(pxd: r.pxd, prefill: r.prefill, sheet: isTrue(params.sheet) ? r.sheet : null, prefetched: r.prefetched) }
             : ch_pxd.map { pxd -> record(pxd: pxd, prefill: null, sheet: null, prefetched: null) }
-        ch_sdrf = SDRF_ANNOTATE(ch_start)
+        ch_sdrf = LF_AGENT(SDRF_ANNOTATE(ch_start)).sdrf
         REVIEW_REVISE(ch_sdrf.map { r -> r + record(origin: 'annotate', provenance: null, baseline: null) }, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary

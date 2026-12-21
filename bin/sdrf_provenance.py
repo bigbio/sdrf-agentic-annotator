@@ -7,6 +7,7 @@ usage:
                      --producer-model MODEL [--producer-effort EFFORT] --reviewer-model MODEL
                      [--reviewer-effort EFFORT] --version VERSION
   sdrf_provenance.py supported
+  sdrf_provenance.py line-endings IN OUT
   sdrf_provenance.py stamp-check BEFORE AFTER
   sdrf_provenance.py stamp PXD --before BEFORE --sdrf SDRF --manifest MANIFEST --version VERSION
 
@@ -55,6 +56,11 @@ the process logs a warning and carries on.
 `sdrf-tools provenance --help` works, 3 when sdrf-tools does not know the command (an image that predates
 it), and 1 when the command is there but fails, or sdrf-tools does not run at all: a broken verifier is
 not an older one.
+
+`line-endings` copies IN to OUT with every CRLF and every lone CR turned into LF. The sdrf-tools of
+bigbio/sdrf-skills reads an SDRF with only CRLF folded, so an SDRF whose rows end in a lone CR cannot be
+diffed (`--diff-from`) by `provenance append`; the pipeline turns such an SDRF into LF once, before its first
+review, so that every digest in the record is of the LF content. A missing final newline stays missing.
 
 `stamp-check` compares the SDRF before and after bin/sdrf_stamp.py. It prints the changed columns and the
 number of changed cells as JSON ({"columns": [...], "cells_changed": n}) and exits 1 when the stamp changed
@@ -107,6 +113,17 @@ def supported():
         return 3
     print(f"ERROR: `sdrf-tools provenance --help` failed (exit status {done.returncode}):\n{message}", file=sys.stderr)
     return 1
+
+
+# --- line-endings ---------------------------------------------------------------------------------
+
+
+def lf_line_endings(src, dst):
+    """Copy SRC to DST with CRLF and lone CR as LF. Returns whether anything changed."""
+    raw = Path(src).read_bytes()
+    lf = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    Path(dst).write_bytes(lf)
+    return lf != raw
 
 
 # --- stamp-check ----------------------------------------------------------------------------------
@@ -392,6 +409,9 @@ def main(argv=None):
     r.add_argument("--reviewer-effort")
     r.add_argument("--version", required=True)
     sub.add_parser("supported")
+    e = sub.add_parser("line-endings")
+    e.add_argument("src")
+    e.add_argument("dst")
     s = sub.add_parser("stamp-check")
     s.add_argument("before")
     s.add_argument("after")
@@ -405,6 +425,10 @@ def main(argv=None):
 
     if args.command == "supported":
         return supported()
+    if args.command == "line-endings":
+        if lf_line_endings(args.src, args.dst):
+            print(f"{args.src}: CR line endings turned into LF")
+        return 0
     if args.command == "stamp-check":
         changes, problems = stamp_changes(args.before, args.after)
         if problems:

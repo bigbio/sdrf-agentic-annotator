@@ -128,6 +128,17 @@ def test_stamp_check_reads_a_file_with_cr_line_endings(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == {"columns": ["source name"], "cells_changed": 1}
 
 
+def test_line_endings_turns_cr_and_crlf_into_lf_and_keeps_a_missing_final_newline(tmp_path, capsys):
+    for raw, lf in [("a\tb\rc\td\r", "a\tb\nc\td\n"), ("a\tb\r\nc\td", "a\tb\nc\td"), ("a\tb\nc\td\n", "a\tb\nc\td\n")]:
+        src = tmp_path / "in" / "PXD1.sdrf.tsv"
+        src.parent.mkdir(exist_ok=True)
+        src.write_bytes(raw.encode())
+        dst = tmp_path / "PXD1.sdrf.tsv"
+        assert sdrf_provenance.main(["line-endings", str(src), str(dst)]) == 0
+        assert dst.read_bytes() == lf.encode()
+        assert ("turned into LF" in capsys.readouterr().out) == (raw != lf)
+
+
 def test_stamp_check_sees_changed_quotes_in_other_columns(tmp_path, capsys):
     before = write(tmp_path / "before.tsv", SDRF.replace("homo sapiens", '"homo sapiens"'))
     after = write(tmp_path / "after.tsv", SDRF)
@@ -593,3 +604,32 @@ def test_a_refined_sdrf_equal_to_the_baseline_passes_the_check(tmp_path, monkeyp
     base = ["--base-sdrf", str(baseline), *(["--base-record", str(pub)] if pub else [])]
     entries = stamp_and_check(tmp_path, monkeypatch, refined, record, *base)
     assert [e["step"] for e in entries] == (["annotate", "review"] if published else ["import"]) + ["review", "stamp"]
+
+
+@pytest.mark.skipif(not has_provenance(), reason="the sdrf-tools on PATH has no provenance command")
+def test_an_sdrf_with_cr_line_endings_turned_into_lf_passes_the_provenance_check(tmp_path, monkeypatch):
+    # sdrf-tools folds only CRLF: it cannot diff an SDRF whose rows end in a lone CR, so the pipeline turns
+    # such an SDRF into LF before its first review (SDRF_LINE_ENDINGS), and every digest is of the LF content
+    agent = write(tmp_path / "annotate" / "PXD1.sdrf.tsv", "")
+    agent.write_bytes(SDRF.replace("\n", "\r").encode())
+    sdrf = tmp_path / "lf" / "PXD1.sdrf.tsv"
+    sdrf.parent.mkdir()
+    assert sdrf_provenance.main(["line-endings", str(agent), str(sdrf)]) == 0
+    assert sdrf.read_text() == SDRF
+    write(tmp_path / "lf" / "PXD1.evidence.json", MANIFEST)
+    write(tmp_path / "lf" / "PXD1.review.json", report(sdrf, "PASS"))
+    monkeypatch.chdir(write(tmp_path / "p0" / "x", "").parent)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "annotate", "--sdrf", str(sdrf), "--manifest", str(tmp_path / "lf" / "PXD1.evidence.json"),
+                                 "--review", str(tmp_path / "lf" / "PXD1.review.json"), "--producer-model", "m-a", "--reviewer-model", "m-b", "--version", "1"]) == 0
+    assert (tmp_path / "p0" / "recorded_verdict.txt").read_text() == "PASS\n"
+    # The stamp step: bin/sdrf_stamp.py, then the stamp entry with --diff-from the reviewed SDRF
+    stamp = tmp_path / "stamp"
+    monkeypatch.chdir(write(stamp / "reviewed.sdrf.tsv", sdrf.read_text()).parent)
+    shutil.copy(tmp_path / "p0" / "PXD1.provenance.json", stamp / "PXD1.provenance.json")
+    shutil.copy(tmp_path / "lf" / "PXD1.evidence.json", stamp / "PXD1.evidence.json")
+    script = os.path.join(os.path.dirname(sdrf_provenance.__file__), "sdrf_stamp.py")
+    subprocess.run([sys.executable, script, "reviewed.sdrf.tsv", "PXD1.sdrf.tsv", "1", "PXD1", "names.tsv"], check=True)
+    assert sdrf_provenance.main(["stamp", "PXD1", "--before", "reviewed.sdrf.tsv", "--sdrf", "PXD1.sdrf.tsv", "--manifest", "PXD1.evidence.json", "--version", "1"]) == 0
+    check = subprocess.run(["sdrf-tools", "provenance", "check", "PXD1.sdrf.tsv", "--require-review", "--evidence", "PXD1.evidence.json"],
+                           capture_output=True, text=True)
+    assert check.returncode == 0 and ": OK" in check.stdout, check.stdout + check.stderr

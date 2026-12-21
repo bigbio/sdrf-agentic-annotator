@@ -1,0 +1,46 @@
+nextflow_workflow {
+
+    name "An annotated SDRF with CR line endings gets a provenance record that passes the check"
+    script "tests/workflows/provenance_chain.nf"
+    workflow "PROVENANCE_CHAIN"
+    tag "container"  // runs sdrf-tools and parse_sdrf in the processes: needs the runner container (-profile docker)
+
+    // sdrf-tools cannot diff an SDRF whose rows end in a lone CR, so the stamp entry (`--diff-from` the reviewed
+    // SDRF) used to fail and the PXD ended `failed`. LF_LINE_ENDINGS gives the SDRF LF line endings before its
+    // review: the review report here is of the LF content, as the review agent would write it.
+    test("a CR-only annotated SDRF is stamped and its provenance check passes") {
+
+        when {
+            workflow {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def cr = file("${outputDir}/annotate/PXD060757.sdrf.tsv")
+                cr.parent.mkdirs()
+                cr.text = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\n', '\\r')
+                input[0] = channel.of(record(pxd: 'PXD060757', sdrf: cr, manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json")))
+                """
+            }
+        }
+
+        then {
+            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244); any other image must have it
+            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            def stamped = workflow.out.final_sdrf
+            assert workflow.success
+            assert stamped.size() == 1
+            def check = path(stamped[0].check.toString()).text
+            if (pinned && check.startsWith('Skipped')) {
+                assert stamped[0].provenance == null
+            }
+            else {
+                def entries = path(stamped[0].provenance.toString()).json.entries
+                assertAll(
+                    { assert check.contains(': OK') },
+                    { assert entries*.step == ['annotate', 'review', 'stamp'] },
+                    { assert entries[1].review.verdict == 'PASS' },
+                    { assert workflow.out.record[0].verdict == 'PASS' },
+                )
+            }
+        }
+    }
+}
