@@ -17,7 +17,7 @@ nextflow_process {
                 def src = file("${outputDir}/src")
                 src.mkdirs()
                 ['sdrf.tsv', 'evidence.json', 'provenance.json'].each { ext -> file("${projectDir}/tests/data/stamp/PXD060757.\${ext}").copyTo(src.resolve("PXD060757.\${ext}")) }
-                input[0] = record(pxd: 'PXD060757', sdrf: src.resolve('PXD060757.sdrf.tsv'), manifest: src.resolve('PXD060757.evidence.json'), provenance: src.resolve('PXD060757.provenance.json'))
+                input[0] = record(pxd: 'PXD060757', sdrf: src.resolve('PXD060757.sdrf.tsv'), manifest: src.resolve('PXD060757.evidence.json'), provenance: src.resolve('PXD060757.provenance.json'), base_sdrf: null, base_record: null)
                 """
             }
         }
@@ -44,7 +44,7 @@ nextflow_process {
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"))
+                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"), base_sdrf: null, base_record: null)
                 """
             }
         }
@@ -79,7 +79,7 @@ nextflow_process {
                 def data = "${projectDir}/tests/data/stamp"
                 def src = file("${outputDir}/src/PXD060757.provenance.json")
                 src.mkdirs()
-                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: src)
+                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: src, base_sdrf: null, base_record: null)
                 """
             }
         }
@@ -95,6 +95,39 @@ nextflow_process {
                     { assert !stamped },
                     { assert process.stdout.any { line -> line.contains('cannot copy the provenance record') } },
                     { assert path("${outputDir}/src/PXD060757.provenance.json").list().size() == 0 },
+                )
+            }
+        }
+    }
+
+    // Refine mode: the check gets the published SDRF and its record, like the CI of a dataset pull request. This
+    // record ends with the published SDRF's content, so the check needs the published record and fails without it.
+    test("in refine mode the check compares the record with the published SDRF and record") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = channel.of(
+                    record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"), base_sdrf: file("\${data}/PXD060757.sdrf.tsv"), base_record: file("\${data}/PXD060757.provenance.json")),
+                    record(pxd: 'PXD060758', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"), base_sdrf: file("\${data}/PXD060757.sdrf.tsv"), base_record: null),
+                )
+                """
+            }
+        }
+
+        then {
+            def stamped = process.out[0].collectEntries { r -> [(r.pxd): r] }
+            assert stamped['PXD060757']
+            def check = path(stamped['PXD060757'].check.toString()).text
+            if (check.startsWith('Skipped')) {
+                assert stamped['PXD060758']
+            }
+            else {
+                assertAll(
+                    { assert check.contains(': OK') },
+                    { assert !stamped['PXD060758'] },
+                    { assert process.stdout.any { line -> line.contains('this record continues a published record') } },
                 )
             }
         }

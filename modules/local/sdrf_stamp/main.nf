@@ -14,9 +14,11 @@ The stamp runs after the review, so the reviewed content (the digest in the evid
 review entries) is the content before it. The evidence manifest is published unchanged, and the
 provenance record gets a `stamp` entry with the columns and cells the stamp changed;
 `sdrf-tools provenance check --require-review --evidence` (the provenance check of that CI) then has to
-pass as well, and its output is <PXD>.provenance_check.txt. With an sdrf-tools that has no `provenance`
-command, the stamp entry and the check are skipped with a warning, and the check file says so; an
-sdrf-tools whose provenance command is there but fails fails the task.
+pass as well, and its output is <PXD>.provenance_check.txt. In refine mode the check gets the published SDRF
+and its record (`base_sdrf`, `base_record`) as `--base-sdrf` and `--base-record`, as the CI of a dataset
+pull request does, so a record that does not continue the published one fails here too. With an
+sdrf-tools that has no `provenance` command, the stamp entry and the check are skipped with a warning,
+and the check file says so; an sdrf-tools whose provenance command is there but fails fails the task.
 ----------------------------------------------------------------------------------------
  */
 
@@ -35,8 +37,15 @@ process SDRF_STAMP {
         pxd: String,
         sdrf: Path,
         manifest: Path,
-        provenance: Path?
+        provenance: Path?,
+        base_sdrf: Path?,
+        base_record: Path?
     )
+
+    stage:
+    // The published SDRF and record of refine mode can have the names of this task's files
+    stageAs base_sdrf, 'base/*'
+    stageAs base_record, 'base_record/*'
 
     output:
     record(
@@ -80,6 +89,7 @@ process SDRF_STAMP {
         [ ! -f ${pxd}.provenance.json ] || sdrf_provenance.py stamp ${pxd} --before reviewed.sdrf.tsv --sdrf ${pxd}.sdrf.tsv --manifest ${pxd}.evidence.json --version '${workflow.manifest.version}' \\
             || echo "WARNING: ${pxd}: the stamp entry could not be appended (see above)" >&2
         sdrf-tools provenance check ${pxd}.sdrf.tsv --record ${pxd}.provenance.json --require-review --evidence ${pxd}.evidence.json \\
+            ${base_sdrf ? "--base-sdrf ${base_sdrf}" : ''} ${base_sdrf && base_record ? "--base-record ${base_record}" : ''} \\
             > ${pxd}.provenance_check.txt 2>&1 || { cat ${pxd}.provenance_check.txt >&2; exit 1; }
     elif [ \$supported -ne 3 ]; then
         echo "ERROR: ${pxd}: the provenance command of sdrf-tools fails (see above), so the provenance record cannot be checked" >&2

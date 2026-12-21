@@ -76,8 +76,14 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_refine_decision = REFINE_DECISION.out.decision
         ch_refine_verdict = REFINE_DECISION.out.verdict
         // An accepted refined SDRF is stamped like an annotated one: this pipeline as its annotation tool and
-        // its samples named <PXD>-Sample-<n>. An existing SDRF that was kept is not renamed.
-        ch_stamp = ch_refine_decision.filter { d -> d.chosen == 'refined' }.map { d -> record(pxd: d.pxd, sdrf: d.sdrf, manifest: d.manifest) }.join(REVIEW_REVISE.out.last_review.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, by: 'pxd')
+        // its samples named <PXD>-Sample-<n>. An existing SDRF that was kept is not renamed. Its provenance check
+        // compares it with the existing SDRF and its published record, as the dataset CI does for an update.
+        ch_stamp = ch_refine_decision
+            .filter { d -> d.chosen == 'refined' }
+            .map { d -> record(pxd: d.pxd, sdrf: d.sdrf, manifest: d.manifest) }
+            .join(REVIEW_REVISE.out.last_review.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, by: 'pxd')
+            .join(ch_frozen.map { r -> record(pxd: r.pxd, base_sdrf: r.baseline) }, by: 'pxd')
+            .join(ch_base_record, by: 'pxd')
     }
     else if (isTrue(params.review_existing)) {
         // Review an SDRF that is already annotated (the folder of an earlier annotate task, `ref_dir`):
@@ -101,7 +107,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised = REVIEW_REVISE.out.revised
         ch_revised_review = REVIEW_REVISE.out.revised_review
         ch_coverage = REVIEW_REVISE.out.coverage
-        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> verdictOf(r).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
+        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> verdictOf(r).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance, base_sdrf: null, base_record: null) }
     }
     else {
         ch_pxd = ch_samplesheet.map { r -> r.pxd }
@@ -129,7 +135,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised_review = REVIEW_REVISE.out.revised_review
         ch_coverage = REVIEW_REVISE.out.coverage
         // The SDRF of a passing last review, with this pipeline named as its annotation tool
-        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> verdictOf(r).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance) }
+        ch_stamp = REVIEW_REVISE.out.last_review.filter { r -> verdictOf(r).verdict == 'PASS' }.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, provenance: r.provenance, base_sdrf: null, base_record: null) }
     }
 
     // The stamped SDRF with its evidence manifest and checked provenance record. A PXD whose stamp task
