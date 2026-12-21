@@ -90,7 +90,8 @@ FUNCTIONS
 // warning, never a crash of the whole run. The verdict is upper-cased, so `pass` is a PASS.
 // `recorded` is the verdict that SDRF_PROVENANCE recorded for the review (recordedVerdict): a recorded FAIL
 // overrides a PASS report, which sdrf-tools then refused (`refused` is true), so the run routes and summarises
-// the review as the provenance check will judge it.
+// the review as the provenance check will judge it. A recorded PASS is trusted too, with a warning, when the
+// report does not read as a PASS here (sdrf-tools accepted and unwrapped a report that this parser cannot read).
 def readReview(review, recorded = null) {
     def text = review.text.trim()
     if (text.startsWith('```')) {
@@ -101,14 +102,16 @@ def readReview(review, recorded = null) {
         json = new groovy.json.JsonSlurper().parseText(text)
     }
     catch (e: Exception) {
-        log.warn("Cannot parse the review report ${review}: ${e.message}. Counting it as FAIL.")
+        log.warn("Cannot parse the review report ${review}: ${e.message}." + (recorded == 'PASS' ? '' : ' Counting it as FAIL.'))
     }
-    if (!(json instanceof Map)) {
-        return [verdict: 'FAIL', confidence: -1.0d, refused: false]
+    def verdict = (json instanceof Map && json.verdict) ? (json.verdict as String).trim().toUpperCase() : 'FAIL'
+    def confidence = (json instanceof Map) ? toConfidence(json.confidence) : -1.0d
+    if (recorded == 'PASS' && verdict != 'PASS') {
+        log.warn("The provenance record holds the review ${review} as a PASS, but the report reads as ${verdict} here. Counting it as the PASS the record holds.")
+        return [verdict: 'PASS', confidence: confidence, refused: false]
     }
-    def verdict = json.verdict ? (json.verdict as String).trim().toUpperCase() : 'FAIL'
     def refused = verdict == 'PASS' && recorded == 'FAIL'
-    return [verdict: refused ? 'FAIL' : verdict, confidence: toConfidence(json.confidence), refused: refused]
+    return [verdict: refused ? 'FAIL' : verdict, confidence: confidence, refused: refused]
 }
 
 // The verdict SDRF_PROVENANCE recorded for a review record (PASS or FAIL), or null when it wrote no record

@@ -1,0 +1,54 @@
+nextflow_function {
+
+    name "The verdict of a review report, with the verdict its provenance record holds"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "readReview"
+    tag "unit"
+
+    test("a report that cannot be read is a FAIL without a record") {
+        when {
+            function {
+                """
+                input[0] = file("${projectDir}/tests/data/review_not_json.json")
+                input[1] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.verdict == 'FAIL' && !function.result.refused
+        }
+    }
+
+    // sdrf-tools accepted the report (it unwraps more than this parser reads): the run goes by the record
+    test("a report that cannot be read here is the PASS its record holds") {
+        when {
+            function {
+                """
+                input[0] = file("${projectDir}/tests/data/review_not_json.json")
+                input[1] = 'PASS'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.verdict == 'PASS' && !function.result.refused
+            assert function.result.confidence == -1.0d
+        }
+    }
+
+    test("a PASS report that the record holds as a FAIL was refused") {
+        when {
+            function {
+                """
+                input[0] = file("${projectDir}/tests/data/review_pass.json")
+                input[1] = 'FAIL'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.verdict == 'FAIL' && function.result.refused
+        }
+    }
+}
