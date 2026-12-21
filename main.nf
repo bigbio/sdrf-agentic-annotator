@@ -19,6 +19,7 @@ workflow {
 
     publish:
     summary = SDRF_AGENTIC_ANNOTATOR.out.summary
+    escalation_summary = SDRF_AGENTIC_ANNOTATOR.out.escalation_summary
     annotated = SDRF_AGENTIC_ANNOTATOR.out.annotated
     reviewed = SDRF_AGENTIC_ANNOTATOR.out.reviewed
     revised = SDRF_AGENTIC_ANNOTATOR.out.revised
@@ -82,6 +83,9 @@ output {
         }
     }
     summary {
+        path '.'
+    }
+    escalation_summary {
         path '.'
     }
     // the chosen SDRF (refined or existing) with its evidence manifest, review and coverage report

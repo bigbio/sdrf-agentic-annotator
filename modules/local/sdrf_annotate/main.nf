@@ -54,6 +54,7 @@ agent SDRF_ANNOTATE {
     - Instrument: if the PRIDE record, the RAW header and the manuscript disagree, use the RAW header, then the PRIDE record, and record the disagreement in the manifest.
     - Modifications: list every modification of the search, including those in a small deposited search parameter or result file.
     - Design: one row per run, and the factor values that the deposit's sample names or tables give; never one row for a whole archive or study.
+    In `${pxd}.evidence.json`, keep facts genuinely absent from all sources in `"limitations": [...]`; if any column still has checkable ambiguity that an escalation pass could resolve, record `"uncertainties": [{"column": "<column>", "reason": "<what is ambiguous>", "candidate_sources": "<file or section>"}]`.
     Do not ask questions.
     External reviewer: a separate pipeline task runs `sdrf-adversarial-review` in a fresh context.
     Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL.

@@ -5,6 +5,7 @@ The pipeline writes all files to `--outdir`.
 ```
 <outdir>/
 ├── summary.tsv
+├── escalation_summary.tsv
 └── <PXD>/
     ├── <PXD>.sdrf.tsv
     ├── <PXD>.evidence.json
@@ -40,6 +41,7 @@ The pipeline writes all files to `--outdir`.
 | File                           | Content                                                                                                                                                                                                                                                                                      |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `summary.tsv`                  | One row per PXD: `initial_verdict`, `final_verdict` (`PASS`, `LOW_CONF` or `FAIL`), `revised` (`true` or `false`), the final review's `confidence` (`-1.0` if it gave none), `coverage` (a fraction, `unverifiable` if PRIDE could not be reached, or `n/a`) and `final_output` (see below). |
+| `escalation_summary.tsv`       | Tiered escalation routing and monotonic regression-guard record per PXD: `initial_verdict`, `initial_confidence`, `initial_uncertainties`, `escalated`, `trigger_reason` (`fail`, `low_conf`, `uncertainties`, `low_conf+uncertainties` or `none`), `rounds_run`, `chosen_stage` (`initial`, `revised`, `revised_2`, `fallback_initial`, `fallback_revised` or `no_review`), `final_verdict`, `final_confidence`, `final_uncertainties` and `final_coverage`. |
 | `<PXD>.sdrf.tsv`               | The validated SDRF.                                                                                                                                                                                                                                                                          |
 | `<PXD>.evidence.json`          | The evidence manifest: a source for each value.                                                                                                                                                                                                                                              |
 | `<PXD>.validation.txt`         | Each validation command, its output and its exit code. The reviewer receives this file.                                                                                                                                                                                                      |
