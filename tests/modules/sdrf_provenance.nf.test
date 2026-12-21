@@ -5,7 +5,7 @@ nextflow_process {
     process "SDRF_PROVENANCE"
     tag "container"  // runs sdrf-tools in the process: needs the runner container (-profile docker), not in the unit job
 
-    // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the task writes no record and
+    // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the task writes no record and
     // succeeds. Any other image must have it: the record holds the annotate entry and the review entry.
     test("an annotated SDRF gets an annotate and a review entry, or no record without the provenance command") {
 
@@ -19,11 +19,11 @@ nextflow_process {
         }
 
         then {
-            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
-            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def out = process.out[0][0]
             assert process.success
-            if (pinned) {
+            if (oldPin) {
                 assert out.provenance == null
                 assert !out.verdict && !out.refusal
             }
@@ -54,11 +54,11 @@ nextflow_process {
         }
 
         then {
-            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
-            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def out = process.out[0][0]
             assert process.success
-            if (pinned) {
+            if (oldPin) {
                 assert out.provenance == null
             }
             else {

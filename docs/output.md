@@ -74,7 +74,7 @@ each PXD got, and the pipeline logs a warning listing the PXDs whose stamp step 
 | `none`              | Not stamped: the last review did not pass, or refine mode kept the existing SDRF.                                                        |
 
 A provenance command that the image has but that fails is `failed`, not `stamped_unchecked`. `stamped_unchecked`
-is only logged as a warning, also with `--exit_on_review_fail`: it is what the runner image pinned before
+is only logged as a warning, also with `--exit_on_review_fail`: it is what an image built before
 bigbio/sdrf-skills#244 gives every passing PXD. When a run reuses an `--outdir`, it retires what an earlier run left
 next to files it replaces, with a warning each: a folder that this run publishes files in without a record
 (`<PXD>/` in refine mode or when the first review did not run, `final/` without a record, a revise folder whose
@@ -114,9 +114,9 @@ or the existing SDRF of refine mode when it has no published record) is rewritte
 the same name (`SDRF_LINE_ENDINGS`). The reviewed and published files and every digest in the record are then
 those of the LF content. Every other SDRF is used as it is.
 
-The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-2425028`, which has no
-`sdrf-tools provenance` command yet. Until the image is rebuilt on an sdrf-skills release with it
-(bigbio/sdrf-skills#244), the pipeline writes no record: each provenance step logs a warning in its
+The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
+`sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an image built on an older bundle, such
+as sdrf-skills `sha-2425028`, the pipeline writes no record: each provenance step logs a warning in its
 task output, `final/` has no `<PXD>.provenance.json`, and `<PXD>.provenance_check.txt` says the check
 was skipped.
 

@@ -23,13 +23,13 @@ nextflow_workflow {
         }
 
         then {
-            // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
-            def pinned = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def stamped = workflow.out.final_sdrf
             assert workflow.success
             assert stamped.size() == 1
             def check = path(stamped[0].check.toString()).text
-            if (pinned) {
+            if (oldPin) {
                 assert check.startsWith('Skipped')
                 assert stamped[0].provenance == null
             }
