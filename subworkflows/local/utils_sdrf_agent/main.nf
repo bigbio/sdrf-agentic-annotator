@@ -562,7 +562,7 @@ def readSummary(tsv) {
 
 // Delete <outdir>/<rel>, a provenance record that an earlier run published, when this run publishes the files next
 // to it without a record: the old record describes content that is no longer there, and a dataset PR made from
-// the folder would carry it. Returns whether a file was deleted.
+// the folder would carry it. Returns whether a file was deleted; a file that cannot be deleted is logged as an error.
 def retireStaleRecord(outdir, rel) {
     if (!outdir) {
         return false
@@ -571,13 +571,18 @@ def retireStaleRecord(outdir, rel) {
     if (!f.exists()) {
         return false
     }
+    if (!f.delete()) {
+        log.error("Could not delete ${f}: an earlier run published it, and this run wrote no provenance record for the files next to it. Delete it by hand; it does not describe them.")
+        return false
+    }
     log.warn("Deleted ${f}: an earlier run published it, and this run wrote no provenance record for the files next to it")
-    return f.delete()
+    return true
 }
 
 // Delete the folder <outdir>/<rel> (a PXD's final/) that an earlier run published, when this run's summary says the
 // PXD has no final output (final_output `failed` or `none`): its files would contradict the summary, and a dataset PR
-// made from them would carry an SDRF that this run did not pass. Returns whether a folder was deleted.
+// made from them would carry an SDRF that this run did not pass. Returns whether a folder was deleted; a folder that
+// cannot be deleted is logged as an error.
 def retireStaleFolder(outdir, rel) {
     if (!outdir) {
         return false
@@ -586,8 +591,12 @@ def retireStaleFolder(outdir, rel) {
     if (!f.exists()) {
         return false
     }
+    if (!f.deleteDir()) {
+        log.error("Could not delete ${f}: an earlier run published it, and this run has no final output for this PXD (see final_output in the summary). Delete it by hand; its files were not passed by this run.")
+        return false
+    }
     log.warn("Deleted ${f}: an earlier run published it, and this run has no final output for this PXD (see final_output in the summary)")
-    return f.deleteDir()
+    return true
 }
 
 // final_output of a stamped SDRF, from its <pxd>.provenance_check.txt: `stamped_unchecked` when the image's

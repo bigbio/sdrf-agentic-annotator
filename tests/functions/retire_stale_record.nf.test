@@ -63,4 +63,26 @@ nextflow_function {
             assert path("${outputDir}/out/PXD000003/PXD000003.review.json").exists()
         }
     }
+
+    // A deletion that fails is reported, not logged as done: File.delete() refuses a folder that is not empty
+    test("a record that cannot be deleted is kept and reported") {
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000004/final/PXD000004.provenance.json")
+                dir.mkdirs()
+                dir.resolve('x').text = 'x'
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000004/final/PXD000004.provenance.json'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000004/final/PXD000004.provenance.json").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('Could not delete') && !log.contains('Deleted ')
+        }
+    }
 }
