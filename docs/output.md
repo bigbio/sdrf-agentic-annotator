@@ -155,8 +155,9 @@ SDRF before this change, so the review gets, and the folder publishes, a copy wi
 this change: `sdrf-tools` refuses a `stamp` entry that changes any column but `source name` and
 `comment[sdrf annotation tool]`. An existing SDRF (the baseline of refine mode, the SDRF of review-existing
 mode) is not changed, as its import entry and published record describe its bytes. Nothing else is migrated:
-other 1.x forms (renamed columns, `TA=['C']`) are left to the agents, and `sdrf-tools structure` in the
-review's checks reports them.
+other 1.x forms (renamed columns, `TA=['C']`) are left to the agents. `sdrf-tools structure` in the review's
+checks reports them (`legacy-format`) with an image built on sdrf-skills `sha-16421b6` or later; the image
+pinned in `conf/base.config` (`sha-91cffce`, below) does not.
 
 The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
 `sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an image built on an older bundle, such
