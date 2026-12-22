@@ -144,7 +144,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
                 }
                 m.manifest != null
             }
-            .map { m -> record(pxd: m.pxd, sdrf: m.sdrf, manifest: m.manifest, validation: m.validation, report: m.report, samples: m.samples, technical: m.technical, evidence: m.evidence, origin: 'import', provenance: null, baseline: null) }
+            .map { m -> record(pxd: m.pxd, sdrf: m.sdrf, manifest: m.manifest, validation: m.validation, report: m.report, samples: m.samples, technical: m.technical, runs: m.runs, evidence: m.evidence, origin: 'import', provenance: null, baseline: null) }
         ch_sdrf = LF_AGENT(ch_existing_sdrf).sdrf
         REVIEW_REVISE(ch_sdrf, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)

@@ -154,7 +154,7 @@ def verdictOf(rec) {
 
 // The files of an existing annotation for --review_existing: a folder laid out like an annotate
 // task's output (<pxd>.sdrf.tsv, <pxd>.evidence.json, <pxd>.validation.txt, <pxd>.report.md,
-// samples.tsv, technical.tsv, evidence/). The SDRF is required; any other file that is missing is
+// samples.tsv, technical.tsv, runs.tsv, evidence/). The SDRF is required; any other file that is missing is
 // null (the review needs the manifest, so the workflow skips a folder without one).
 def existingSdrf(pxd, dir) {
     def d = file(dir as String)
@@ -170,6 +170,7 @@ def existingSdrf(pxd, dir) {
         report: fileIfExists(d, "${pxd}.report.md"),
         samples: fileIfExists(d, 'samples.tsv'),
         technical: fileIfExists(d, 'technical.tsv'),
+        runs: fileIfExists(d, 'runs.tsv'),
         evidence: fileIfExists(d, 'evidence'),
     ]
 }

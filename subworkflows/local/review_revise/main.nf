@@ -22,7 +22,7 @@ include { escalationTrigger ; chooseNonRegressing ; isTrue ; recordedVerdict ; r
 
 workflow REVIEW_REVISE {
     take:
-    ch_sdrf // records: pxd, sdrf, manifest, validation, samples, technical, evidence, origin, provenance, baseline (validation to evidence, provenance and baseline optional)
+    ch_sdrf // records: pxd, sdrf, manifest, validation, samples, technical, runs, evidence, origin, provenance, baseline (validation to evidence, provenance and baseline optional)
     max_rounds // integer: number of revise rounds, 0 to 2
 
     main:
@@ -65,7 +65,7 @@ workflow REVIEW_REVISE {
         ch_failed_1 = ch_routed_1
             .filter { r -> r.escalate }
             .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason == 'review_refused' ? refusedTrigger(r.refusal) : r.trigger_reason) }
-            .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, evidence: r.evidence) }, by: 'pxd')
+            .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, runs: r.runs, evidence: r.evidence) }, by: 'pxd')
             .join(SCORE_SDRF.out.checks, by: 'pxd')
         REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, 'revise')
         ch_review_1 = REVISE_ROUND_1.out.review
@@ -91,7 +91,7 @@ workflow REVIEW_REVISE {
                 .join(ch_guarded_1_meta.map { g -> tuple(g.chosen.pxd, g.stage) })
                 .map { pxd, ini, rev1, st ->
                     def src = (st == 'revised' && rev1 != null) ? rev1 : ini
-                    tuple(pxd, record(pxd: pxd, sdrf: src.sdrf, manifest: src.manifest, samples: src.samples, technical: src.technical))
+                    tuple(pxd, record(pxd: pxd, sdrf: src.sdrf, manifest: src.manifest, samples: src.samples, technical: src.technical, runs: src.runs))
                 }
             // The checks (and pattern cards) of the SDRF that round 2 revises: the round 1 SDRF, or the initial one on fallback
             ch_checks_2 = SCORE_SDRF.out.checks
@@ -112,6 +112,7 @@ workflow REVIEW_REVISE {
                         manifest: baseRec.manifest,
                         samples: baseRec.samples,
                         technical: baseRec.technical,
+                        runs: baseRec.runs,
                     )
                 }
                 .join(ch_evidence, by: 'pxd')
@@ -154,5 +155,5 @@ workflow REVIEW_REVISE {
 
 // The files of one revise round to publish in <pxd>/<dir>/
 def revisedOutputs(r, dir) {
-    return record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, validation: r.validation, report: r.report, samples: r.samples, technical: r.technical, dir: dir)
+    return record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, validation: r.validation, report: r.report, samples: r.samples, technical: r.technical, runs: r.runs, dir: dir)
 }

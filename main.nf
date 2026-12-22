@@ -39,6 +39,7 @@ output {
             r.report >> "${r.pxd}/${r.report.name}"
             r.samples >> "${r.pxd}/${r.samples.name}"
             r.technical >> "${r.pxd}/${r.technical.name}"
+            r.runs >> "${r.pxd}/runs.tsv"
             r.evidence >> "${r.pxd}/${r.evidence.name}"
         }
     }
@@ -73,6 +74,7 @@ output {
             r.report >> "${r.pxd}/${r.dir}/${r.report.name}"
             r.samples >> "${r.pxd}/${r.dir}/${r.samples.name}"
             r.technical >> "${r.pxd}/${r.dir}/${r.technical.name}"
+            r.runs >> "${r.pxd}/${r.dir}/runs.tsv"
         }
     }
     revised_review {

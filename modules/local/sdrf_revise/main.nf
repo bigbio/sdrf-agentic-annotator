@@ -12,8 +12,10 @@ agent SDRF_REVISE {
         format. Each shell command is stopped after 45 minutes (or 15 minutes of CPU time).
         `evidence/`, if present, holds the record from `sdrf-tools fetch`. You have network access, so
         this is not offline mode.
-        The input files are read-only links. Copy `samples.tsv` and `technical.tsv` to `revised/` and fix
-        them there; if they are missing, write them from the SDRF first.
+        The input files are read-only links. Copy `samples.tsv`, `technical.tsv` and `runs.tsv` (if there is one)
+        to `revised/` and fix them there; if `samples.tsv` or `technical.tsv` is missing, write it from the SDRF
+        first. If there is no `runs.tsv` and the SDRF has a column whose values differ between the runs of one
+        source, write `revised/runs.tsv` from the SDRF before you rebuild, so the rebuild keeps those per-file values.
         In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt or raw files.
@@ -27,6 +29,7 @@ agent SDRF_REVISE {
         review: Path,
         samples: Path?,
         technical: Path?,
+        runs: Path?,
         evidence: Path?,
         trigger_reason: String?,
         checks: Path?,
@@ -42,6 +45,7 @@ agent SDRF_REVISE {
         report: file("revised/${pxd}.revision.md"),
         samples: file("revised/samples.tsv"),
         technical: file("revised/technical.tsv"),
+        runs: file("revised/runs.tsv", optional: true),
     )
 
     prompt:
