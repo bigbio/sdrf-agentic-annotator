@@ -173,6 +173,144 @@ nextflow_function {
         }
     }
 
+    // A ref_dir given as a symbolic link: its entries are read from the folder it links to, so a link in it into
+    // final/ still keeps final/
+    test("a final/ folder that a file of a linked ref_dir links into is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000010/final")
+                dir.mkdirs()
+                dir.resolve('PXD000010.sdrf.tsv').text = 'source name\\n'
+                def ref = file("${outputDir}/refreal")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('PXD000010.sdrf.tsv'), dir.resolve('PXD000010.sdrf.tsv'))
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/ref"), java.nio.file.Paths.get("${outputDir}/refreal"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000010/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000010/final/PXD000010.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // A ref_dir with more entries than inputEntries reads is reported as incomplete, so inputOf keeps the candidate
+    test("a ref_dir read only in part is reported") {
+        function "inputEntries"
+        when {
+            function {
+                """
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ['a', 'b', 'c'].each { n -> ref.resolve(n).text = n }
+                input[0] = ref
+                input[1] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problem == 'it has more than 2 entries'
+        }
+    }
+
+    test("a ref_dir read in full lists its entries under the samplesheet path") {
+        function "inputEntries"
+        when {
+            function {
+                """
+                def ref = file("${outputDir}/refreal")
+                ref.mkdirs()
+                ref.resolve('a.sdrf.tsv').text = 'a'
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/ref"), java.nio.file.Paths.get("${outputDir}/refreal"))
+                input[0] = file("${outputDir}/ref")
+                input[1] = 10
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problem == null
+            def paths = function.result.paths.collect { q -> q.toString() }
+            assert paths.any { q -> q.endsWith('/ref/a.sdrf.tsv') }
+            assert paths.any { q -> q.endsWith('/refreal/a.sdrf.tsv') }
+        }
+    }
+
+    test("a ref_dir with exactly the limit of entries is read in full") {
+        function "inputEntries"
+        when {
+            function {
+                """
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ['a', 'b', 'c'].each { n -> ref.resolve(n).text = n }
+                input[0] = ref
+                input[1] = 3
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problem == null
+        }
+    }
+
+    // A ref_dir that cannot be read in full keeps the candidate: inputOf reports the problem, not a match
+    test("a ref_dir read only in part keeps the candidate") {
+        function "inputOf"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000011/final")
+                dir.mkdirs()
+                dir.resolve('PXD000011.sdrf.tsv').text = 'x'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ['a', 'b', 'c'].each { n -> ref.resolve(n).text = n }
+                input[0] = dir
+                input[1] = ["${outputDir}/ref"]
+                input[2] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.input.endsWith('/ref')
+            assert function.result.problem == 'it has more than 2 entries'
+        }
+    }
+
+    test("a ref_dir that does not hold the candidate is no match") {
+        function "inputOf"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000012/final")
+                dir.mkdirs()
+                dir.resolve('PXD000012.sdrf.tsv').text = 'x'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ref.resolve('a').text = 'a'
+                input[0] = dir
+                input[1] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
     // A PXD folder in the output directory that links elsewhere: this run cannot tell that it published what lies
     // there, so nothing is deleted
     test("a final/ folder outside the output directory is not deleted") {

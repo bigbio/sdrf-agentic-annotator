@@ -600,8 +600,12 @@ def retireStaleRecord(outdir, rel, inputs = []) {
         return false
     }
     def input = inputOf(f, inputs)
+    if (input?.problem) {
+        log.warn("Kept ${f}: this run wrote no provenance record for the files next to it, but it cannot tell whether the record belongs to an input of this run: ${input.input} could not be read in full (${input.problem}). It may not describe the files next to it.")
+        return false
+    }
     if (input) {
-        log.warn("Kept ${f}: this run wrote no provenance record for the files next to it, but the record belongs to an input of this run (${input}). It may not describe the files next to it.")
+        log.warn("Kept ${f}: this run wrote no provenance record for the files next to it, but the record belongs to an input of this run (${input.input}). It may not describe the files next to it.")
         return false
     }
     if (!f.delete()) {
@@ -616,24 +620,67 @@ def retireStaleRecord(outdir, rel, inputs = []) {
 // delete: an input, a file or link in a ref_dir (the SDRF and the files that review-existing mode reads from it), or
 // the published record of a ref_sdrf (publishedRecord), that is `f` or lies in it. Each is compared by its real path,
 // so a symbolic link to the output directory or to an input does not hide one, and by its own absolute path, so a
-// symbolic link inside `f` that points elsewhere is kept too (deleting `f` would delete the link). Null if there is none.
-def inputOf(f, inputs) {
+// symbolic link inside `f` that points elsewhere is kept too (deleting `f` would delete the link). A ref_dir that
+// cannot be read in full (an entry that cannot be read, or more than `limit` entries) counts as a match with a
+// `problem`, so the caller keeps `f`: it cannot tell. Returns [input: <path>, problem: <reason or null>], or null.
+def inputOf(f, inputs, limit = 100000) {
     def real = f.toRealPath()
     def lexical = f.toAbsolutePath().normalize()
-    return (inputs ?: []).find { p ->
+    def found = null
+    (inputs ?: []).find { p ->
         def i = file(p as String)
-        def paths = [i]
-        if (java.nio.file.Files.isDirectory(i)) {
-            paths += java.nio.file.Files.walk(i).withCloseable { w -> w.limit(10000).collect(java.util.stream.Collectors.toList()) }
+        def scan = inputEntries(i, limit)
+        if (scan.problem) {
+            found = [input: p as String, problem: scan.problem]
+            return true
         }
-        else if (i.exists()) {
-            paths << publishedRecord(i)
-        }
-        paths
+        def hit = scan.paths
             .findAll { q -> q && java.nio.file.Files.exists(q, java.nio.file.LinkOption.NOFOLLOW_LINKS) }
             .any { q ->
                 q.toAbsolutePath().normalize().startsWith(lexical) || (q.exists() && q.toRealPath().startsWith(real))
             }
+        if (hit) {
+            found = [input: p as String, problem: null]
+        }
+        return hit
+    }
+    return found
+}
+
+// The paths inputOf compares for one input `i`: the input itself, and for a ref_dir every entry in it (walked from its
+// real path, so a ref_dir that is itself a symbolic link is read too, and each entry also under the path given in the
+// samplesheet), or for a ref_sdrf its published record. `problem` says why the list may be incomplete: an entry that
+// cannot be read, or more than `limit` entries (inputOf then keeps the candidate).
+def inputEntries(i, limit = 100000) {
+    def paths = [i]
+    if (!java.nio.file.Files.isDirectory(i)) {
+        if (i.exists()) {
+            paths << publishedRecord(i)
+        }
+        return [paths: paths, problem: null]
+    }
+    try {
+        def root = i.toRealPath()
+        def entries = java.nio.file.Files
+            .walk(root)
+            .withCloseable { w ->
+                w.limit(limit + 2).collect(java.util.stream.Collectors.toList())
+            }
+        // Files.walk lists the ref_dir itself first; it is not one of its entries
+        if (entries.size() - 1 > limit) {
+            return [paths: paths, problem: "it has more than ${limit} entries"]
+        }
+        entries.each { q ->
+            paths << q
+            paths << i.resolve(root.relativize(q).toString())
+        }
+        return [paths: paths, problem: null]
+    }
+    catch (e: UncheckedIOException) {
+        return [paths: paths, problem: (e.cause ?: e).toString()]
+    }
+    catch (e: IOException) {
+        return [paths: paths, problem: e.toString()]
     }
 }
 
@@ -662,8 +709,12 @@ def retireStaleFolder(outdir, rel, inputs = []) {
         return false
     }
     def input = inputOf(f, inputs)
+    if (input?.problem) {
+        log.warn("Kept ${f}: this run has no final output for this PXD (see final_output in the summary), but it cannot tell whether the folder holds an input of this run: ${input.input} could not be read in full (${input.problem}). Its files were not passed by this run.")
+        return false
+    }
     if (input) {
-        log.warn("Kept ${f}: this run has no final output for this PXD (see final_output in the summary), but the folder holds an input of this run (${input}). Its files were not passed by this run.")
+        log.warn("Kept ${f}: this run has no final output for this PXD (see final_output in the summary), but the folder holds an input of this run (${input.input}). Its files were not passed by this run.")
         return false
     }
     if (!f.deleteDir()) {

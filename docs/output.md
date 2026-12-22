@@ -84,7 +84,9 @@ review did not run or wrote no record) loses its `<PXD>.provenance.json`, and a 
 folder that holds an input of the run (a `ref_sdrf` or `ref_dir` of the samplesheet, or the published record
 next to a `ref_sdrf`) is kept, with a warning, and so is the `final/` folder of a PXD that refine mode skipped.
 This includes a folder that holds a symbolic link named as an input, and one that a file in a `ref_dir`
-links into. A record or folder that resolves outside `--outdir` (a `<PXD>/` folder that is a symbolic
+links into. While a `ref_dir` of the samplesheet cannot be read in full (an entry that cannot be opened, or
+more than 100,000 entries), the run cannot tell whether a record or folder holds an input, so it keeps every
+stale record and `final/` folder, with a warning that names the `ref_dir` and the reason. A record or folder that resolves outside `--outdir` (a `<PXD>/` folder that is a symbolic
 link to another place) is never deleted: it is kept, with a warning.
 The published record of a `ref_sdrf` is never deleted either: when a refined SDRF is published over a `ref_sdrf`
 in `<PXD>/`, the record next to it is kept, with a warning, and describes the replaced SDRF, not the refined one
