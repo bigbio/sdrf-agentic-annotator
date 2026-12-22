@@ -72,6 +72,7 @@ each PXD got, and the pipeline logs a warning listing the PXDs whose stamp step 
 | `stamped_unchecked` | `final/` holds the stamped SDRF and its evidence manifest; the image's `sdrf-tools` has no provenance command (see below), so no record. |
 | `failed`            | The SDRF passed review but the `SDRF_STAMP` task failed: no `final/`.                                                                    |
 | `none`              | Not stamped: the last review did not pass, or refine mode kept the existing SDRF.                                                        |
+| `skipped`           | Refine mode skipped the PXD before any agent ran (`chosen` `skipped`): this run did not look at it, and a `final/` folder is kept as it is. |
 
 A provenance command that the image has but that fails is `failed`, not `stamped_unchecked`. `stamped_unchecked`
 is only logged as a warning, also with `--exit_on_review_fail`: it is what an image built before
@@ -79,12 +80,12 @@ bigbio/sdrf-skills#244 gives every passing PXD. When a run reuses an `--outdir`,
 next to files it replaces, with a warning each: a folder that this run publishes files in without a record
 (`<PXD>/` in refine mode or when the first review did not run, `final/` without a record, a revise folder whose
 review did not run or wrote no record) loses its `<PXD>.provenance.json`, and a PXD whose `final_output` is
-`failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`. A file or
-folder that cannot be deleted is logged as an error, to be removed by hand. Two runs that share an `--outdir`
+`failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`. A `final/`
+folder that holds an input of the run (a `ref_sdrf` or `ref_dir` of the samplesheet) is kept, with a warning,
+and so is the `final/` folder of a PXD that refine mode skipped. A file or folder that cannot be deleted is
+logged as an error, to be removed by hand. Two runs that share an `--outdir`
 at the same time are not supported: a run retires files without knowing which run published them, so it can
-delete what the other run has just published for the same PXD. Give concurrent runs their own `--outdir`. Also
-keep a refine `ref_sdrf` out of the `final/` folders of `--outdir`: when refine mode keeps it, the PXD's
-`final_output` is `none` and that `final/` folder is deleted (the run itself works on its own copy).
+delete what the other run has just published for the same PXD. Give concurrent runs their own `--outdir`.
 
 `final/` of annotate mode is a new dataset: its record starts with the `annotate` entry. For a PXD that
 bigbio/sdrf-annotated-datasets already has, the CI of a pull request that replaces the published SDRF

@@ -64,6 +64,32 @@ nextflow_function {
         }
     }
 
+    // A final/ folder that holds an input of this run (a samplesheet ref_sdrf, here through a symbolic link to the
+    // output directory) is the user's file, not an earlier run's output: it is kept
+    test("a final/ folder that holds an input of this run is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/real/PXD000005/final")
+                dir.mkdirs()
+                dir.resolve('PXD000005.sdrf.tsv').text = 'source name\\n'
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/out"), java.nio.file.Paths.get("${outputDir}/real"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000005/final'
+                input[2] = ['/no/such/file.sdrf.tsv', "${outputDir}/real/PXD000005/final/PXD000005.sdrf.tsv"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/real/PXD000005/final/PXD000005.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
     // A deletion that fails is reported, not logged as done: File.delete() refuses a folder that is not empty
     test("a record that cannot be deleted is kept and reported") {
         when {

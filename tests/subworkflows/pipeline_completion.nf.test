@@ -160,7 +160,7 @@ nextflow_workflow {
             workflow {
                 """
                 def tsv = file("${outputDir}/refine_summary.tsv")
-                tsv.text = 'pxd\\tchosen\\tfinal_verdict\\tfinal_output\\nPXD000001\\tskipped\\tSKIPPED\\tnone\\nPXD000002\\trefined\\tPASS\\tstamped\\n'
+                tsv.text = 'pxd\\tchosen\\tfinal_verdict\\tfinal_output\\nPXD000001\\tskipped\\tSKIPPED\\tskipped\\nPXD000002\\trefined\\tPASS\\tstamped\\n'
                 input[0] = channel.of(tsv)
                 """
             }

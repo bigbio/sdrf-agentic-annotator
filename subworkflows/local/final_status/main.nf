@@ -7,9 +7,10 @@ provenance check fails (errorStrategy 'ignore'), so a passing review alone does 
 final/ folder. The `final_output` column says what it has: `stamped` (final/ holds the stamped SDRF, its
 evidence manifest and its checked provenance record), `stamped_unchecked` (the same without a record: the
 image's sdrf-tools has no provenance command), `failed` (sent to SDRF_STAMP, but the task failed: no
-final/) or `none` (not sent to SDRF_STAMP: the last review did not pass, or refine mode kept the baseline).
-`outcome` gives that value per PXD, so the workflow can retire a final/ folder of an earlier run that this run's
-summary says the PXD does not have.
+final/), `none` (not sent to SDRF_STAMP: the last review did not pass, or refine mode kept the baseline) or
+`skipped` (refine mode skipped the PXD before any agent ran: `chosen` is `skipped`, and this run did not look at
+the PXD's output). `outcome` gives that value per PXD, so the workflow can retire a final/ folder of an earlier run
+that this run's summary says the PXD does not have.
 ----------------------------------------------------------------------------------------
  */
 
@@ -29,12 +30,16 @@ workflow FINAL_STATUS {
         .combine(ch_done)
         .map { tsv, sent, done ->
             def lines = tsv.readLines().findAll { line -> line.trim() }
-            def at = lines[0].split('\t').toList().indexOf('pxd')
+            def header = lines[0].split('\t').toList()
+            def at = header.indexOf('pxd')
+            def chosenAt = header.indexOf('chosen')
             def outcomes = lines
                 .drop(1)
                 .collect { line ->
-                    def pxd = line.split('\t', -1)[at]
-                    [pxd, done.status[pxd] ?: (pxd in sent.pxds ? 'failed' : 'none')]
+                    def cells = line.split('\t', -1)
+                    def pxd = cells[at]
+                    def skipped = chosenAt >= 0 && cells[chosenAt] == 'skipped'
+                    [pxd, done.status[pxd] ?: (pxd in sent.pxds ? 'failed' : (skipped ? 'skipped' : 'none'))]
                 }
             def body = [lines.drop(1), outcomes].transpose().collect { line, outcome -> "${line}\t${outcome[1]}" }
             record(name: tsv.name, text: ([lines[0] + '\tfinal_output'] + body).join('\n') + '\n', outcomes: outcomes)

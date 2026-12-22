@@ -583,13 +583,20 @@ def retireStaleRecord(outdir, rel) {
 // Delete the folder <outdir>/<rel> (a PXD's final/) that an earlier run published, when this run's summary says the
 // PXD has no final output (final_output `failed` or `none`): its files would contradict the summary, and a dataset PR
 // made from them would carry an SDRF that this run did not pass. Returns whether a folder was deleted; a folder that
-// cannot be deleted is logged as an error.
-def retireStaleFolder(outdir, rel) {
+// cannot be deleted is logged as an error. A folder that is, or holds, one of `inputs` (the samplesheet's ref_sdrf
+// and ref_dir paths) is the user's input, not an earlier run's output: it is kept, with a warning.
+def retireStaleFolder(outdir, rel, inputs = []) {
     if (!outdir) {
         return false
     }
     def f = file(outdir as String).resolve(rel as String)
     if (!f.exists()) {
+        return false
+    }
+    def real = f.toRealPath()
+    def input = inputs.find { p -> def i = file(p as String); i.exists() && i.toRealPath().startsWith(real) }
+    if (input) {
+        log.warn("Kept ${f}: this run has no final output for this PXD (see final_output in the summary), but the folder holds an input of this run (${input}). Its files were not passed by this run.")
         return false
     }
     if (!f.deleteDir()) {

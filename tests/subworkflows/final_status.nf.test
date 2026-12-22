@@ -42,6 +42,32 @@ nextflow_workflow {
         }
     }
 
+    // A PXD that refine mode skipped before any agent ran is `skipped`, not `none`: its final/ folder of an earlier
+    // run is not retired, as this run did not look at the PXD
+    test("a PXD that refine mode skipped") {
+
+        when {
+            workflow {
+                """
+                def tsv = file("${outputDir}/in/refine_summary.tsv")
+                tsv.parent.mkdirs()
+                tsv.text = 'pxd\\tchosen\\tfinal_verdict\\nPXD000001\\tskipped\\tSKIPPED\\nPXD000002\\tbaseline\\tFAIL\\n'
+                input[0] = channel.of(tsv)
+                input[1] = channel.empty()
+                input[2] = channel.empty()
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert path(workflow.out.summary[0]).readLines() == ['pxd\tchosen\tfinal_verdict\tfinal_output', 'PXD000001\tskipped\tSKIPPED\tskipped', 'PXD000002\tbaseline\tFAIL\tnone'] },
+                { assert workflow.out.outcome.collectEntries { r -> [(r.pxd): r.final_output] } == [PXD000001: 'skipped', PXD000002: 'none'] },
+            )
+        }
+    }
+
     test("no SDRF sent to the stamp step") {
 
         when {

@@ -47,6 +47,8 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     ch_stamp = channel.empty()
     ch_refine_decision = channel.empty()
     ch_refine_verdict = channel.empty()
+    // The samplesheet's input paths (ref_sdrf, ref_dir): a folder that holds one is never retired
+    ch_inputs = channel.value(record(paths: []))
 
     max_rounds = isTrue(params.revise) ? (params.max_revise as Integer) : 0
 
@@ -54,13 +56,14 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         // The existing SDRF is the samplesheet's ref_sdrf, else the one in bigbio/sdrf-annotated-datasets: its commit
         // and listing are looked up once per run (api.github.com), only if a row needs them
         datasets = 'bigbio/sdrf-annotated-datasets'
+        ch_inputs = ch_samplesheet.filter { r -> r.ref_sdrf }.map { r -> r.ref_sdrf as String }.toList().map { l -> record(paths: l) }
         ch_to_fetch = ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd }
         ch_tree = SDRF_DATASETS_TREE(ch_to_fetch.first().map { _pxd -> datasets })
         ch_fetched = SDRF_FETCH_BASELINE(ch_to_fetch.combine(ch_tree).map { pxd, t -> record(pxd: pxd, repo: datasets, commit: t.commit, sdrfs: t.sdrfs) })
         // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null.
         // Decided before any agent runs: the stamp step's check (--base-record, as in the dataset CI) would fail a
         // refined SDRF whose record cannot continue the published one. Such a PXD is skipped: its refine_summary.tsv
-        // row says `skipped` (final_verdict SKIPPED, final_output none) and its refine_verdict.json gives the reason.
+        // row says `skipped` (final_verdict SKIPPED, final_output skipped) and its refine_verdict.json gives the reason.
         ch_candidates = ch_samplesheet
             .filter { r -> r.ref_sdrf }
             .map { r -> record(pxd: r.pxd, baseline: r.ref_sdrf, base_record: publishedRecord(r.ref_sdrf)) }
@@ -119,6 +122,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         // Review an SDRF that is already annotated (the folder of an earlier annotate task, `ref_dir`):
         // no annotate step; the review, revise and stamp steps are those of annotate mode. The provenance record
         // starts with an import entry by the pipeline (a <pxd>.provenance.json in ref_dir is not continued).
+        ch_inputs = ch_samplesheet.filter { r -> r.ref_dir }.map { r -> r.ref_dir as String }.toList().map { l -> record(paths: l) }
         ch_existing_sdrf = ch_samplesheet
             .filter { r -> r.ref_dir }
             .map { r -> existingSdrf(r.pxd, r.ref_dir) }
@@ -189,8 +193,12 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_revised.map { r -> "${r.pxd}/${r.dir}" }.mix(ch_revised_review.map { r -> "${r.pxd}/${r.dir}" }),
         ch_revised_review.filter { r -> r.provenance }.map { r -> "${r.pxd}/${r.dir}" },
     ).subscribe { dir -> retireStaleRecord(workflow.outputDir, "${dir}/${dir.tokenize('/')[0]}.provenance.json") }
-    // A PXD without a final output in this run's summary (failed or none) keeps no final/ folder of an earlier run
-    FINAL_STATUS.out.outcome.filter { r -> !r.final_output.startsWith('stamped') }.subscribe { r -> retireStaleFolder(workflow.outputDir, "${r.pxd}/final") }
+    // A PXD without a final output in this run's summary (failed or none) keeps no final/ folder of an earlier run,
+    // unless the folder holds an input of this run. A PXD that refine mode skipped (this run did not look at it) keeps it.
+    FINAL_STATUS.out.outcome
+        .filter { r -> r.final_output in ['failed', 'none'] }
+        .combine(ch_inputs)
+        .subscribe { r, inputs -> retireStaleFolder(workflow.outputDir, "${r.pxd}/final", inputs.paths) }
 
     ch_versions = channel.topic('versions')
         .unique()
