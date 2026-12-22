@@ -59,12 +59,13 @@ the process logs a warning and carries on.
 it), and 1 when the command is there but fails, or sdrf-tools does not run at all: a broken verifier is
 not an older one.
 
-`line-endings` copies IN to OUT with every CRLF and every lone CR turned into LF. The sdrf-tools of
-bigbio/sdrf-skills reads an SDRF with only CRLF folded, so an SDRF whose rows end in a lone CR cannot be
-diffed (`--diff-from`) by `provenance append`; the pipeline turns such an SDRF into LF once, before its first
-review, so that every digest in the record is of the LF content. A missing final newline stays missing.
-With --manifest, an evidence manifest whose artifact_sha256 is the digest of IN (as sdrf-tools gives it: only
-CRLF folded) is written to MANIFEST_OUT bound to OUT instead; a manifest bound to anything else is not written.
+`line-endings` copies IN to OUT with every CRLF and every lone CR turned into LF. The sdrf-tools of an image
+built before bigbio/sdrf-skills sha-16421b6 reads an SDRF with only CRLF folded, so an SDRF whose rows end in a
+lone CR cannot be diffed (`--diff-from`) by its `provenance append` (the pinned image's sdrf-tools folds a lone CR
+like CRLF, bigbio/sdrf-skills#247); the pipeline turns such an SDRF into LF once, before its first review, so
+that with either sdrf-tools every digest in the record is of the LF content. A missing final newline stays missing.
+With --manifest, an evidence manifest whose artifact_sha256 is the digest of IN (as an sdrf-tools before
+sha-16421b6 gives it: only CRLF folded) is written to MANIFEST_OUT bound to OUT instead; a manifest bound to anything else is not written.
 
 `stamp-check` compares the SDRF before and after bin/sdrf_stamp.py. It prints the changed columns and the
 number of changed cells as JSON ({"columns": [...], "cells_changed": n}) and exits 1 when the stamp changed
@@ -243,7 +244,8 @@ def read_report(path):
 
 
 def digest(path):
-    """The SDRF digest of sdrf-tools: SHA-256 of the content with CRLF folded to LF."""
+    """The SDRF digest of sdrf-tools: SHA-256 of the content with CRLF folded to LF. An sdrf-tools from sdrf-skills
+    sha-16421b6 on folds a lone CR too: the two agree for every SDRF without a lone CR."""
     return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 

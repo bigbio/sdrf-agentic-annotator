@@ -616,7 +616,7 @@ def test_a_refined_sdrf_equal_to_the_baseline_passes_the_check(tmp_path, monkeyp
 
 @pytest.mark.skipif(not has_provenance(), reason="the sdrf-tools on PATH has no provenance command")
 def test_an_sdrf_with_cr_line_endings_turned_into_lf_passes_the_provenance_check(tmp_path, monkeypatch):
-    # sdrf-tools folds only CRLF: it cannot diff an SDRF whose rows end in a lone CR, so the pipeline turns
+    # An sdrf-tools before sdrf-skills sha-16421b6 folds only CRLF: it cannot diff an SDRF whose rows end in a lone CR, so the pipeline turns
     # such an SDRF into LF before its first review (SDRF_LINE_ENDINGS), and every digest is of the LF content
     agent = write(tmp_path / "annotate" / "PXD1.sdrf.tsv", "")
     agent.write_bytes(SDRF.replace("\n", "\r").encode())

@@ -349,14 +349,16 @@ singularity build sdrf-agentic-annotator.sif docker://ghcr.io/bigbio/sdrf-agenti
 
 and point the profile at it, or add the cached pull into the shared cache directory.
 
-The pinned image (sdrf-skills `sha-91cffce`) has the `sdrf-tools provenance` and `manifest-scope`
-commands and the pattern cards. An image built on an older bundle without `sdrf-tools provenance`
+The pinned image (sdrf-skills `sha-16421b6`) has the `sdrf-tools provenance`, `manifest-scope` and
+`completeness` commands and the pattern cards. Its provenance records have `schema_version` 2, which an
+image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-record)). An image built on an older bundle without `sdrf-tools provenance`
 (such as `sha-2425028`) still runs: the pipeline skips its provenance steps with a warning (see
 [output.md](output.md#provenance-record)).
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). Both are at sdrf-skills `16421b6`, the image's commit.
+default and the study-design paragraph). Both are at sdrf-skills `16421b6`, the commit of the Dockerfile's bundle and of the image pinned in
+`conf/base.config`.
 Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
 

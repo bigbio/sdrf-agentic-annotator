@@ -5,7 +5,7 @@ nextflow_workflow {
     workflow "LF_LINE_ENDINGS"
     tag "unit"
 
-    // sdrf-tools cannot diff an SDRF whose rows end in a lone CR (`provenance append --diff-from`), so no revise or
+    // An sdrf-tools before sdrf-skills sha-16421b6 cannot diff an SDRF whose rows end in a lone CR (`provenance append --diff-from`), so no revise or
     // stamp entry could follow its review. Only such an SDRF is rewritten: every other one keeps its path, and so
     // the task hashes of -resume.
     test("a CR-only SDRF is rewritten with LF under its name; an LF one passes as it is") {
