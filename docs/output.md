@@ -66,12 +66,12 @@ The other PXDs carry on. The `final_output` column of `summary.tsv` (and `refine
 each PXD got, and the pipeline logs a warning listing the PXDs whose stamp step failed;
 `--exit_on_review_fail` counts them as not passed:
 
-| `final_output`      | Meaning                                                                                                                                  |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `stamped`           | `final/` holds the stamped SDRF, its evidence manifest and its provenance record, which passed the check.                                |
-| `stamped_unchecked` | `final/` holds the stamped SDRF and its evidence manifest; the image's `sdrf-tools` has no provenance command (see below), so no record. |
-| `failed`            | The SDRF passed review but the `SDRF_STAMP` task failed: no `final/`.                                                                    |
-| `none`              | Not stamped: the last review did not pass, or refine mode kept the existing SDRF.                                                        |
+| `final_output`      | Meaning                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stamped`           | `final/` holds the stamped SDRF, its evidence manifest and its provenance record, which passed the check.                                   |
+| `stamped_unchecked` | `final/` holds the stamped SDRF and its evidence manifest; the image's `sdrf-tools` has no provenance command (see below), so no record.    |
+| `failed`            | The SDRF passed review but the `SDRF_STAMP` task failed: no `final/`.                                                                       |
+| `none`              | Not stamped: the last review did not pass, or refine mode kept the existing SDRF.                                                           |
 | `skipped`           | Refine mode skipped the PXD before any agent ran (`chosen` `skipped`): this run did not look at it, and a `final/` folder is kept as it is. |
 
 A provenance command that the image has but that fails is `failed`, not `stamped_unchecked`. `stamped_unchecked`
@@ -158,7 +158,7 @@ With `--refine`, the output differs:
 | `<PXD>.refine_verdict.json`                                       | The full decision: `chosen`, `reason`, and the `baseline`/`refined` `verdict`, `confidence` and `coverage`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `<PXD>.sdrf.tsv`                                                  | The chosen SDRF — the refined one if the gate accepted it (`chosen: refined`), otherwise a copy of the existing SDRF as it was given or fetched (`chosen: baseline`). An existing SDRF with lone CR line endings and no published record is reviewed and kept as its LF copy (see [Provenance record](#provenance-record)): same cells, other bytes.                                                                                                                                                                                                            |
 | `<PXD>.evidence.json`, `<PXD>.review.json`, `<PXD>.coverage.json` | The evidence manifest, review report and coverage precheck of the chosen SDRF. For a kept baseline, the evidence manifest was written by the refine agent.                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `<PXD>.provenance.json`                                          | For a kept existing SDRF (`chosen: baseline`) that has a published provenance record: that record, unchanged. It ends with the kept SDRF's digest (checked before any agent ran). Otherwise there is no record here, and one that an earlier run left is deleted. |
+| `<PXD>.provenance.json`                                           | For a kept existing SDRF (`chosen: baseline`) that has a published provenance record: that record, unchanged. It ends with the kept SDRF's digest (checked before any agent ran). Otherwise there is no record here, and one that an earlier run left is deleted.                                                                                                                                                                                                                                                                                               |
 
 The version that was not chosen, with its manifest, coverage and review, stays in the run's
 work directory. `chosen: baseline` means the existing SDRF was kept because the refined version

@@ -615,7 +615,10 @@ def retireStaleFolder(outdir, rel, inputs = []) {
         return false
     }
     def real = f.toRealPath()
-    def input = inputs.find { p -> def i = file(p as String); i.exists() && i.toRealPath().startsWith(real) }
+    def input = inputs.find { p ->
+        def i = file(p as String)
+        i.exists() && i.toRealPath().startsWith(real)
+    }
     if (input) {
         log.warn("Kept ${f}: this run has no final output for this PXD (see final_output in the summary), but the folder holds an input of this run (${input}). Its files were not passed by this run.")
         return false

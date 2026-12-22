@@ -61,10 +61,12 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_tree = SDRF_DATASETS_TREE(ch_to_fetch.first().map { _pxd -> datasets })
         // The SDRF of each PXD in that listing. A PXD without one (or with several, none named after it) is skipped
         // like one whose published record cannot be continued, so the other PXDs carry on.
-        ch_lookup = ch_to_fetch.combine(ch_tree).map { pxd, t ->
-            def found = datasetsSdrf(pxd, t.sdrfs)
-            record(pxd: pxd, commit: t.commit, sdrf: found.sdrf, problem: found.problem)
-        }
+        ch_lookup = ch_to_fetch
+            .combine(ch_tree)
+            .map { pxd, t ->
+                def found = datasetsSdrf(pxd, t.sdrfs)
+                record(pxd: pxd, commit: t.commit, sdrf: found.sdrf, problem: found.problem)
+            }
         ch_fetched = SDRF_FETCH_BASELINE(ch_lookup.filter { r -> !r.problem }.map { r -> record(pxd: r.pxd, repo: datasets, commit: r.commit, sdrf: r.sdrf) })
         // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null.
         // Decided before any agent runs: the stamp step's check (--base-record, as in the dataset CI) would fail a
