@@ -11,7 +11,8 @@ when it ends with that SDRF; revise to continue `provenance`, the record of the 
 review entry from the review report (a report that sdrf-tools refuses is recorded as a FAIL). A revise or
 refine that left the SDRF unchanged gets no entry (sdrf-tools refuses it), which the task output says; a
 PASS of that content then addresses the open findings of the earlier reviews. The pipeline writes the
-record from its own parameters, not the agents: the producer model is `annotate_model` (else `model`), the reviewer model `review_model` (else
+record from its own parameters, not the agents: the producer model is the `model` of the input record, which a revise round sets to the model
+it ran on (an escalation model can differ from the annotate model), else `annotate_model` (else `model`), the reviewer model `review_model` (else
 `model`), and the version is the pipeline's. An sdrf-tools without the `provenance` command (the runner
 image pinned before bigbio/sdrf-skills#244) writes no record: the task logs a warning and succeeds. So does
 an entry that sdrf-tools refuses; the review flow never waits on a failed record.
@@ -33,7 +34,8 @@ process SDRF_PROVENANCE {
         review: Path,
         provenance: Path?,
         previous: Path?,
-        baseline: Path?
+        baseline: Path?,
+        model: String?
     )
 
     stage:
@@ -53,7 +55,7 @@ process SDRF_PROVENANCE {
     tuple(task.process, 'container', task.container) >> 'versions'
 
     script:
-    def producer = params.annotate_model ?: params.model
+    def producer = model ?: (params.annotate_model ?: params.model)
     def reviewer = params.review_model ?: params.model
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     """

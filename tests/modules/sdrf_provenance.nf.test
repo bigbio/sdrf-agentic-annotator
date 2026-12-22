@@ -17,7 +17,7 @@ nextflow_process {
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null)
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, model: null)
                 """
             }
         }
@@ -33,6 +33,34 @@ nextflow_process {
                     { assert entries[1].actor.model == 'test/model-b' && entries[1].review.verdict == 'PASS' },
                 )
             }
+        }
+    }
+
+    // A revise round can run on an escalation model: the caller passes that model, and the producer entry names it.
+    test("the model given with the record is the producer model") {
+
+        when {
+            params {
+                model = 'test/model-a'
+                review_model = 'test/model-b'
+            }
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, model: 'test/model-escalate')
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0][0]
+            assert process.success
+            assert out.provenance != null
+            def entries = path(out.provenance.toString()).json.entries
+            assertAll(
+                { assert entries[0].actor.model == 'test/model-escalate' && entries[0].actor.role == 'producer' },
+                { assert entries[1].actor.model == 'test/model-b' },
+            )
         }
     }
 }
