@@ -25,7 +25,7 @@ workflow REVIEW_REVISE {
     SCORE_SDRF(ch_sdrf)
     // The record starts with how the SDRF came about (an existing SDRF can bring its record along)
     ch_provenance = SDRF_PROVENANCE(
-        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_sdrf.map { r -> record(pxd: r.pxd, step: r.origin, provenance: r.provenance, previous: null, baseline: r.baseline) }, by: 'pxd')
+        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_sdrf.map { r -> record(pxd: r.pxd, step: r.origin, provenance: r.provenance, previous: null, baseline: r.baseline, model: null) }, by: 'pxd')
     )
     ch_reviewed = SCORE_SDRF.out.review.join(ch_provenance, by: 'pxd')
     ch_evidence = ch_sdrf.map { r -> record(pxd: r.pxd, evidence: r.evidence) }
@@ -61,7 +61,7 @@ workflow REVIEW_REVISE {
             .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason) }
             .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, evidence: r.evidence) }, by: 'pxd')
             .join(SCORE_SDRF.out.checks, by: 'pxd')
-        REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance) })
+        REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance, model: reviseModel(1)) })
         ch_review_1 = REVISE_ROUND_1.out.review
         ch_revised = ch_revised.mix(REVISE_ROUND_1.out.revised.map { r -> revisedOutputs(r, 'revised') })
 
@@ -111,7 +111,7 @@ workflow REVIEW_REVISE {
                 .join(ch_evidence, by: 'pxd')
                 .join(ch_checks_2, by: 'pxd')
             // Round 2 revises the SDRF of the stage the guard chose (revised, or initial on fallback): continue that stage's record
-            REVISE_ROUND_2(ch_failed_2, ch_guarded_1.map { r -> record(pxd: r.pxd, provenance: r.provenance) })
+            REVISE_ROUND_2(ch_failed_2, ch_guarded_1.map { r -> record(pxd: r.pxd, provenance: r.provenance, model: reviseModel(2)) })
             ch_review_2 = REVISE_ROUND_2.out.review
             ch_revised = ch_revised.mix(REVISE_ROUND_2.out.revised.map { r -> revisedOutputs(r, 'revised_2') })
 
@@ -149,4 +149,11 @@ workflow REVIEW_REVISE {
 // The files of one revise round to publish in <pxd>/<dir>/
 def revisedOutputs(r, dir) {
     return record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, validation: r.validation, report: r.report, samples: r.samples, technical: r.technical, dir: dir)
+}
+
+// The model SDRF_REVISE runs on in a revise round, for the producer entry of the provenance record. Keep it in
+// step with the SDRF_REVISE and REVISE_ROUND_2 model settings in conf/base.config.
+def reviseModel(round) {
+    def first = params.escalate_model ?: (params.annotate_model ?: params.model)
+    return round == 2 ? (params.escalate_2_model ?: first) : first
 }
