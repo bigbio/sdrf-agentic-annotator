@@ -356,8 +356,8 @@ commands and the pattern cards. An image built on an older bundle without `sdrf-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). For now `sdrf-annotate` is at sdrf-skills `855370a` and
-`sdrf-adversarial-review` at `ae52a68`, behind the image's `16421b6`. Nextflow cannot load them from bigbio/sdrf-skills yet (see
+default and the study-design paragraph). Both are at sdrf-skills `16421b6`, the image's commit.
+Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
 
 ## Agent requests

@@ -48,7 +48,9 @@ writing the report or recording approval. The report must match
 
 ### 1. Freeze the artifact
 
-Compute its SHA-256 and record the repository-relative path. If the hash changes
+Compute its content SHA-256 with `sdrf-tools digest <artifact>` (CRLF and lone CR folded to LF, the
+digest the review gate and the provenance record compare) and record the repository-relative
+path. If the hash changes
 during review, discard the review and start again.
 
 ### 2. Reconstruct requirements
@@ -62,9 +64,10 @@ during review, discard the review and start again.
 
 ### 3. Run deterministic checks
 
-Run official `parse_sdrf validate-sdrf` for every active template. Also run:
+Run `parse_sdrf validate-sdrf` once with all active templates together (one `-t` per template). Keep any target repository checks separate. Also run:
 
 ```bash
+sdrf-tools structure <artifact>
 sdrf-tools check <artifact>
 sdrf-tools score <artifact>
 ```
@@ -73,6 +76,7 @@ If the repository tools are not importable from the target project, invoke them
 from the loaded plugin:
 
 ```bash
+sdrf-tools structure <artifact>
 sdrf-tools check <artifact>
 sdrf-tools score <artifact>
 ```
@@ -89,12 +93,24 @@ could not run.
 3. **Source evidence** — challenge every nontrivial biological and technical
    claim against PRIDE, publication, supplementary data, or raw-file evidence.
    Flag per-sample values inferred only from cohort summaries.
+   Check [coverage by file and field](references/review-contract.md#evidence-for-individual-runs) even for constant columns. Treat unsupported or contradicted acquisition, search or sample assignments as at least `important`.
 4. **File mapping** — compare every `comment[data file]` with repository files;
    look for missing, duplicate, unmatched, or non-raw files.
+   Check proposed aliases against hashes or acquisition records. For claims about quantitative results, verify the file or channel IDs in the quantitative export.
 5. **Design consistency** — recompute sample counts, factors, biological and
-   technical replication, fractions, labels, and potential confounders.
+   technical replication, fractions, labels, and potential confounders. Verify
+   bidirectional sample identity (`one source name = one biological sample`:
+   LC-MS technical replicates and fractions of one biological sample share a
+   `source name`, while independent biological replicates carry distinct
+   `source name`s) and verify that every multi-group comparison in the study is
+   explicitly encoded in `characteristics[...]` + matching `factor value[...]`
+   columns rather than hidden inside `source name` strings.
+   Reconstruct assignments from sample IDs, including randomization, paired visits and label swaps. Check the values of mirrored factors row by row, including missing values on standards, pooled QC and reference material.
 6. **Omission safety** — search for unsupported additions disguised as
-   specificity and for material evidence the producer omitted.
+   specificity and for material evidence the producer omitted (including
+   documented experimental/specimen identity — such as cell type, conditioned
+   medium / secretome, or sample material — discarded merely because run-level
+   demographics were `not available`).
 
 For each finding, give a precise row/column or file-level location, evidence,
 and a correction criterion. Classify it as:
@@ -108,11 +124,13 @@ and a correction criterion. Classify it as:
 Return `FAIL` if any blocker or important finding remains, or if specification
 compliance, ontology integrity, omission safety, or deterministic validation is
 unverified. Do not record a receipt. Give the producer or caller an actionable
-finding list.
+finding list, and write the report JSON with `"verdict": "FAIL"` to the path it
+gave: the caller records every report, PASS or FAIL, in the SDRF's provenance
+record ([review-contract.md](references/review-contract.md#provenance-record)).
 
 Return `PASS` only when all required checks in the review contract pass and no
-blocker or important finding remains. Write the report JSON, then bind approval
-to the current artifact hash:
+blocker or important finding remains. Write the report JSON to the path the
+producer or caller gave, then bind approval to the current artifact hash:
 
 ```bash
 python3 "${SDRF_SKILLS_ROOT:-${CLAUDE_PLUGIN_ROOT:?set SDRF_SKILLS_ROOT to the sdrf-skills checkout}}/tools/review_gate.py" approve <artifact> \
@@ -122,8 +140,7 @@ python3 "${SDRF_SKILLS_ROOT:-${CLAUDE_PLUGIN_ROOT:?set SDRF_SKILLS_ROOT to the s
 Outside Claude Code, set `SDRF_SKILLS_ROOT` to the installed `sdrf-skills`
 root. A producer agent must never run `approve` for its own work.
 
-When a caller ran you directly, write the report JSON (PASS or FAIL, same
-schema) where the caller asked, and run `approve` only if the caller asks for
+When a caller ran you directly, run `approve` only if the caller asks for
 it. Never run it outside a git repository: it cannot record a receipt there.
 The caller checks the verdict and `artifact_sha256`.
 
