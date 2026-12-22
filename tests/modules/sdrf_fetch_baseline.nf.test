@@ -5,8 +5,9 @@ nextflow_process {
     process "SDRF_FETCH_BASELINE"
     tag "qc"  // reads bigbio/sdrf-annotated-datasets on GitHub: needs the network and the runner container (-profile docker)
 
-    // The commit and the listing are looked up once (SDRF_DATASETS_TREE, api.github.com); both downloads of each
-    // PXD come from raw.githubusercontent.com at that commit
+    // The commit and the listing are looked up once (SDRF_DATASETS_TREE, api.github.com); the workflow picks each
+    // PXD's SDRF in the listing (datasetsSdrf, tests/functions/datasets_sdrf.nf.test), and both downloads of each PXD
+    // come from raw.githubusercontent.com at that commit
     setup {
         run("SDRF_DATASETS_TREE") {
             script "modules/local/sdrf_datasets_tree/main.nf"
@@ -24,7 +25,12 @@ nextflow_process {
             process {
                 """
                 input[0] = channel.of('PXD022811', 'pxd000070').combine(SDRF_DATASETS_TREE.out[0])
-                    .map { pxd, t -> record(pxd: pxd, repo: 'bigbio/sdrf-annotated-datasets', commit: t.commit, sdrfs: t.sdrfs) }
+                    .map { pxd, t ->
+                        def acc = pxd.toUpperCase()
+                        def sdrf = "datasets/\${acc}/\${acc}.sdrf.tsv".toString()
+                        assert t.sdrfs.readLines().contains("\${acc}\t\${sdrf}".toString())
+                        record(pxd: pxd, repo: 'bigbio/sdrf-annotated-datasets', commit: t.commit, sdrf: sdrf)
+                    }
                 """
             }
         }
@@ -38,28 +44,6 @@ nextflow_process {
                 { assert path(out['pxd000070'].baseline.toString()).readLines()[0].startsWith('source name') },
                 { assert out['pxd000070'].base_record == null },
             )
-        }
-    }
-
-    // A PXD with several SDRFs and none named <PXD>.sdrf.tsv needs ref_sdrf
-    test("a PXD with several SDRFs and none named after it fails") {
-
-        when {
-            process {
-                """
-                input[0] = SDRF_DATASETS_TREE.out[0].map { t -> record(pxd: 'PXD014877', repo: 'bigbio/sdrf-annotated-datasets', commit: t.commit, sdrfs: t.sdrfs) }
-                """
-            }
-        }
-
-        then {
-            // exit 1 is final (no retry); the error lists the SDRFs to choose from. A failed task's stderr reaches
-            // nf-test's stdout only with some log formats (not on GitHub Actions): read .command.err
-            def taskErrors = []
-            new File("${outputDir}/../work").eachFileRecurse(groovy.io.FileType.FILES) { f -> if (f.name == '.command.err') { taskErrors << f.text } }
-            assert process.failed
-            assert process.exitStatus == 1
-            assert taskErrors.any { err -> err.contains('datasets/PXD014877/PXD014877-vertebrates.sdrf.tsv') }
         }
     }
 }

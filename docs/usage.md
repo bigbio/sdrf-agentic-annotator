@@ -34,8 +34,10 @@ When `ref_sdrf` is empty, `SDRF_DATASETS_TREE` resolves the HEAD commit of
 run (two requests to api.github.com, which allows 60 unauthenticated requests an hour).
 `SDRF_FETCH_BASELINE` then downloads `<PXD>.sdrf.tsv` at that commit from raw.githubusercontent.com.
 If the PXD has only one SDRF with another
-name, it takes that file. The task fails when the PXD has no curated SDRF, or has several and none
-is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases. The provenance record published
+name, it takes that file. A PXD without a curated SDRF, or with several and none named
+`<PXD>.sdrf.tsv`, is skipped with an error before any agent runs (`chosen` `skipped` in
+`refine_summary.tsv`, with the reason in `<PXD>.refine_verdict.json`); the other PXDs carry on.
+Set `ref_sdrf` to choose the file in these cases. The provenance record published
 with the SDRF (`<stem>.provenance.json` in the same folder) is fetched too, or taken from next to
 `ref_sdrf`, so that the refined SDRF's record continues it (see
 [output.md](output.md#provenance-record)).

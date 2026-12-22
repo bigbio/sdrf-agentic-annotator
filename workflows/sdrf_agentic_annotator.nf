@@ -19,7 +19,7 @@ include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
 include { LF_LINE_ENDINGS as LF_BASELINE } from '../subworkflows/local/lf_line_endings'
 include { LF_LINE_ENDINGS as LF_AGENT } from '../subworkflows/local/lf_line_endings'
-include { baseRecordProblem ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleFolder ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
+include { baseRecordProblem ; datasetsSdrf ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleFolder ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -59,7 +59,13 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_inputs = ch_samplesheet.filter { r -> r.ref_sdrf }.map { r -> r.ref_sdrf as String }.toList().map { l -> record(paths: l) }
         ch_to_fetch = ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd }
         ch_tree = SDRF_DATASETS_TREE(ch_to_fetch.first().map { _pxd -> datasets })
-        ch_fetched = SDRF_FETCH_BASELINE(ch_to_fetch.combine(ch_tree).map { pxd, t -> record(pxd: pxd, repo: datasets, commit: t.commit, sdrfs: t.sdrfs) })
+        // The SDRF of each PXD in that listing. A PXD without one (or with several, none named after it) is skipped
+        // like one whose published record cannot be continued, so the other PXDs carry on.
+        ch_lookup = ch_to_fetch.combine(ch_tree).map { pxd, t ->
+            def found = datasetsSdrf(pxd, t.sdrfs)
+            record(pxd: pxd, commit: t.commit, sdrf: found.sdrf, problem: found.problem)
+        }
+        ch_fetched = SDRF_FETCH_BASELINE(ch_lookup.filter { r -> !r.problem }.map { r -> record(pxd: r.pxd, repo: datasets, commit: r.commit, sdrf: r.sdrf) })
         // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null.
         // Decided before any agent runs: the stamp step's check (--base-record, as in the dataset CI) would fail a
         // refined SDRF whose record cannot continue the published one. Such a PXD is skipped: its refine_summary.tsv
@@ -71,10 +77,11 @@ workflow SDRF_AGENTIC_ANNOTATOR {
             .map { r -> r + record(problem: baseRecordProblem(r.baseline, r.base_record)) }
         ch_skipped = ch_candidates
             .filter { r -> r.problem }
+            .map { r -> record(pxd: r.pxd, reason: "the existing SDRF ${r.baseline.name} has a published provenance record, but ${r.problem}. A refined SDRF's record must continue the published record. Fix or remove the record next to ref_sdrf (for a dataset of bigbio/sdrf-annotated-datasets, fix it there), or run ${r.pxd} without --refine.") }
+            .mix(ch_lookup.filter { r -> r.problem }.map { r -> record(pxd: r.pxd, reason: r.problem) })
             .map { r ->
-                def reason = "the existing SDRF ${r.baseline.name} has a published provenance record, but ${r.problem}. A refined SDRF's record must continue the published record. Fix or remove the record next to ref_sdrf (for a dataset of bigbio/sdrf-annotated-datasets, fix it there), or run ${r.pxd} without --refine."
-                log.error("--refine: ${r.pxd} skipped: ${reason}")
-                record(pxd: r.pxd, reason: reason)
+                log.error("--refine: ${r.pxd} skipped: ${r.reason}")
+                r
             }
         ch_existing = ch_candidates.filter { r -> !r.problem }.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) }
         // An existing SDRF without a published record starts a new record: one with CR line endings gets LF ones

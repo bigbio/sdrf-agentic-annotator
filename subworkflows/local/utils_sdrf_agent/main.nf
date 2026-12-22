@@ -56,7 +56,7 @@ workflow PIPELINE_COMPLETION {
         }
         if (skipped) {
             log.warn(
-                "Refine mode skipped ${skipped.size()} PXD(s) before any agent ran: ${skipped.join(', ')}. " + "Their published provenance record cannot be continued; see the reason in <pxd>/<pxd>.refine_verdict.json or the log."
+                "Refine mode skipped ${skipped.size()} PXD(s) before any agent ran: ${skipped.join(', ')}. " + "Their existing SDRF was not found in bigbio/sdrf-annotated-datasets, or its published provenance record cannot be continued; see the reason in <pxd>/<pxd>.refine_verdict.json or the log."
             )
         }
         if (lowConf) {
@@ -261,6 +261,27 @@ def baseRecordProblem(baseline, rec) {
         return "its provenance record ${f.name} does not end with it (the last entry's sha256_after is ${last}, the SDRF's digest is ${digest})"
     }
     return null
+}
+
+// The SDRF of bigbio/sdrf-annotated-datasets that refine mode fetches for `pxd`, from the listing `sdrfs` of
+// SDRF_DATASETS_TREE (owner and path per line, by the rule of `sdrf-tools curated`): [sdrf: <path>], or
+// [problem: <why not>] when the PXD has no SDRF there, or has several and none is datasets/<PXD>/<PXD>.sdrf.tsv.
+// Such a PXD is skipped, so the other PXDs of the run carry on. A path with other characters than letters, digits
+// and `._/+-` is left out, as SDRF_FETCH_BASELINE puts it in its shell script.
+def datasetsSdrf(pxd, sdrfs) {
+    def acc = (pxd as String).toUpperCase()
+    def files = file(sdrfs as String).readLines().collect { line -> line.split('\t', 2) }.findAll { p -> p.size() == 2 && p[0] == acc && p[1] ==~ /[A-Za-z0-9._\/+-]+/ }.collect { p -> p[1] }
+    if (!files) {
+        return [sdrf: null, problem: "bigbio/sdrf-annotated-datasets has no SDRF for ${acc}. Refine mode needs one: set ref_sdrf in the samplesheet, or annotate ${acc} without --refine."]
+    }
+    def named = "datasets/${acc}/${acc}.sdrf.tsv".toString()
+    if (named in files) {
+        return [sdrf: named, problem: null]
+    }
+    if (files.size() == 1) {
+        return [sdrf: files[0], problem: null]
+    }
+    return [sdrf: null, problem: "bigbio/sdrf-annotated-datasets has ${files.size()} SDRFs for ${acc} and none is ${acc}.sdrf.tsv (${files.join(', ')}). Set ref_sdrf in the samplesheet to choose one."]
 }
 
 def fileIfExists(dir, name) {
