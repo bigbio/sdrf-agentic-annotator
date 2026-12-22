@@ -29,8 +29,11 @@ PXD074155,/data/PXD074155.sdrf.tsv
 PXD058436,
 ```
 
-When `ref_sdrf` is empty, `SDRF_FETCH_BASELINE` runs `sdrf-tools curated <PXD>` and downloads
-`<PXD>.sdrf.tsv` from `bigbio/sdrf-annotated-datasets`. If the PXD has only one SDRF with another
+When `ref_sdrf` is empty, `SDRF_DATASETS_TREE` resolves the HEAD commit of
+`bigbio/sdrf-annotated-datasets` and lists its SDRFs by the rule of `sdrf-tools curated`, once per
+run (two requests to api.github.com, which allows 60 unauthenticated requests an hour).
+`SDRF_FETCH_BASELINE` then downloads `<PXD>.sdrf.tsv` at that commit from raw.githubusercontent.com.
+If the PXD has only one SDRF with another
 name, it takes that file. The task fails when the PXD has no curated SDRF, or has several and none
 is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases. The provenance record published
 with the SDRF (`<stem>.provenance.json` in the same folder) is fetched too, or taken from next to

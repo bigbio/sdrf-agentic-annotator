@@ -7,6 +7,7 @@ IMPORT MODULES AND SUBWORKFLOWS
 include { SDRF_ANNOTATE } from '../modules/local/sdrf_annotate'
 include { SDRF_PREFILL } from '../modules/local/sdrf_prefill'
 include { SDRF_STAMP } from '../modules/local/sdrf_stamp'
+include { SDRF_DATASETS_TREE } from '../modules/local/sdrf_datasets_tree'
 include { SDRF_FETCH_BASELINE } from '../modules/local/sdrf_fetch_baseline'
 include { SDRF_FREEZE_BASELINE } from '../modules/local/sdrf_freeze_baseline'
 include { SDRF_REFINE } from '../modules/local/sdrf_refine'
@@ -50,8 +51,12 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     max_rounds = isTrue(params.revise) ? (params.max_revise as Integer) : 0
 
     if (isTrue(params.refine)) {
-        // The existing SDRF is the samplesheet's ref_sdrf, else the one in bigbio/sdrf-annotated-datasets
-        ch_fetched = SDRF_FETCH_BASELINE(ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd })
+        // The existing SDRF is the samplesheet's ref_sdrf, else the one in bigbio/sdrf-annotated-datasets: its commit
+        // and listing are looked up once per run (api.github.com), only if a row needs them
+        datasets = 'bigbio/sdrf-annotated-datasets'
+        ch_to_fetch = ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd }
+        ch_tree = SDRF_DATASETS_TREE(ch_to_fetch.first().map { _pxd -> datasets })
+        ch_fetched = SDRF_FETCH_BASELINE(ch_to_fetch.combine(ch_tree).map { pxd, t -> record(pxd: pxd, repo: datasets, commit: t.commit, sdrfs: t.sdrfs) })
         // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null
         ch_existing = ch_samplesheet
             .filter { r -> r.ref_sdrf }
