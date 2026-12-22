@@ -7,7 +7,8 @@ nextflow_workflow {
 
     // sdrf-tools cannot diff an SDRF whose rows end in a lone CR, so the stamp entry (`--diff-from` the reviewed
     // SDRF) used to fail and the PXD ended `failed`. LF_LINE_ENDINGS gives the SDRF LF line endings before its
-    // review: the review report here is of the LF content, as the review agent would write it.
+    // review, and DECLARE_V2 raises its v1.1.0 declarations: the review report here is of the LF content with
+    // v2.0.0 declarations, as the review agent would write it.
     test("a CR-only annotated SDRF is stamped and its provenance check passes") {
 
         when {
@@ -17,7 +18,12 @@ nextflow_workflow {
                 def cr = file("${outputDir}/annotate/PXD060757.sdrf.tsv")
                 cr.parent.mkdirs()
                 cr.text = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\n', '\\r')
-                input[0] = channel.of(record(pxd: 'PXD060757', sdrf: cr, manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json")))
+                // The content the review sees: the fixture's version and core template at v2.0.0
+                def declared = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\tv1.1.0\\t', '\\tv2.0.0\\t').replace('NT=ms-proteomics;VV=v1.1.0', 'NT=ms-proteomics;VV=v2.0.0')
+                def digest = java.security.MessageDigest.getInstance('SHA-256').digest(declared.bytes).encodeHex().toString()
+                def review = file("${outputDir}/annotate/PXD060757.review.json")
+                review.text = file("\${data}/PXD060757.review.json").text.replace('2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5', digest)
+                input[0] = channel.of(record(pxd: 'PXD060757', sdrf: cr, manifest: file("\${data}/PXD060757.evidence.json"), review: review))
                 """
             }
         }
@@ -40,6 +46,9 @@ nextflow_workflow {
                     { assert entries*.step == ['annotate', 'review', 'stamp'] },
                     { assert entries[1].review.verdict == 'PASS' },
                     { assert workflow.out.record[0].verdict == 'PASS' },
+                    // the stamp entry changes only the tool column and the sample names; the declarations came before the review
+                    { assert entries[2].changes.columns.toSet() == ['source name', 'comment[sdrf annotation tool]'].toSet() },
+                    { assert path(stamped[0].sdrf.toString()).text.contains('\tv2.0.0\tNT=ms-proteomics;VV=v2.0.0\tNT=human;VV=v1.1.0\tNT=cell-lines;VV=v1.1.0\tNT=sdrf-agentic-annotator;VV=v') },
                 )
             }
         }
