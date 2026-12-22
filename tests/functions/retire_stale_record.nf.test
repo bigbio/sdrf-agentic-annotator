@@ -202,6 +202,64 @@ nextflow_function {
         }
     }
 
+    // A folder in the ref_dir that is a symbolic link (ref_dir/evidence -> elsewhere): a link in that folder into
+    // final/ keeps final/ too
+    test("a final/ folder that a file in a linked folder of a ref_dir links into is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000012/final")
+                dir.mkdirs()
+                dir.resolve('PXD000012.sdrf.tsv').text = 'source name\\n'
+                def archive = file("${outputDir}/archive/evidence")
+                archive.mkdirs()
+                java.nio.file.Files.createSymbolicLink(archive.resolve('input.tsv'), dir.resolve('PXD000012.sdrf.tsv'))
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('evidence'), archive)
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000012/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000012/final/PXD000012.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // Linked folders that form a loop cannot be read in full: the candidate is kept, with the reason
+    test("a ref_dir with a loop of linked folders keeps the candidate") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000013/final")
+                dir.mkdirs()
+                dir.resolve('PXD000013.sdrf.tsv').text = 'source name\\n'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('loop'), ref)
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000013/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000013/final/PXD000013.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('cannot tell whether') && log.contains('could not be read in full')
+        }
+    }
+
     // A ref_dir with more entries than inputEntries reads is reported as incomplete, so inputOf keeps the candidate
     test("a ref_dir read only in part is reported") {
         function "inputEntries"

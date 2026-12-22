@@ -621,8 +621,8 @@ def retireStaleRecord(outdir, rel, inputs = []) {
 // the published record of a ref_sdrf (publishedRecord), that is `f` or lies in it. Each is compared by its real path,
 // so a symbolic link to the output directory or to an input does not hide one, and by its own absolute path, so a
 // symbolic link inside `f` that points elsewhere is kept too (deleting `f` would delete the link). A ref_dir that
-// cannot be read in full (an entry that cannot be read, or more than `limit` entries) counts as a match with a
-// `problem`, so the caller keeps `f`: it cannot tell. Returns [input: <path>, problem: <reason or null>], or null.
+// cannot be read in full (a folder in it that cannot be listed, a loop of linked folders, or more than `limit`
+// entries) counts as a match with a `problem`, so the caller keeps `f`: it cannot tell. Returns [input: <path>, problem: <reason or null>], or null.
 def inputOf(f, inputs, limit = 100000) {
     def real = f.toRealPath()
     def lexical = f.toAbsolutePath().normalize()
@@ -649,8 +649,10 @@ def inputOf(f, inputs, limit = 100000) {
 
 // The paths inputOf compares for one input `i`: the input itself, and for a ref_dir every entry in it (walked from its
 // real path, so a ref_dir that is itself a symbolic link is read too, and each entry also under the path given in the
-// samplesheet), or for a ref_sdrf its published record. `problem` says why the list may be incomplete: an entry that
-// cannot be read, or more than `limit` entries (inputOf then keeps the candidate).
+// samplesheet), or for a ref_sdrf its published record. Linked folders in a ref_dir are walked too, so a link in a
+// linked folder counts as well. Only paths are compared, so a file that cannot be opened does not matter. `problem`
+// says why the list may be incomplete: a folder that cannot be listed, a loop of linked folders, or more than `limit`
+// entries (inputOf then keeps the candidate).
 def inputEntries(i, limit = 100000) {
     def paths = [i]
     if (!java.nio.file.Files.isDirectory(i)) {
@@ -662,7 +664,7 @@ def inputEntries(i, limit = 100000) {
     try {
         def root = i.toRealPath()
         def entries = java.nio.file.Files
-            .walk(root)
+            .walk(root, java.nio.file.FileVisitOption.FOLLOW_LINKS)
             .withCloseable { w ->
                 w.limit(limit + 2).collect(java.util.stream.Collectors.toList())
             }
