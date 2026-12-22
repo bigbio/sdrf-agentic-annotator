@@ -242,7 +242,8 @@ def baseRecordProblem(baseline, rec) {
     def f = (rec instanceof java.nio.file.Path) ? rec : file(rec as String)
     def entries = null
     try {
-        def json = new groovy.json.JsonSlurper().parseText(f.text)
+        // A byte order mark is allowed, as sdrf-tools reads the record as utf-8-sig
+        def json = new groovy.json.JsonSlurper().parseText(f.getText('UTF-8').replaceFirst('^\uFEFF', ''))
         entries = (json instanceof Map) ? json.entries : null
     }
     catch (e: Exception) {

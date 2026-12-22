@@ -92,4 +92,24 @@ nextflow_function {
             assert function.result.contains('CR line endings')
         }
     }
+
+    // sdrf-tools reads a record as utf-8-sig, so a byte order mark does not make it unreadable
+    test("a record with a byte order mark that ends with the existing SDRF is no problem") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def f = file("${outputDir}/bom/PXD060757.provenance.json")
+                f.parent.mkdirs()
+                f.text = '\\uFEFF' + file("\${data}/PXD060757.provenance.json").text
+                input[0] = file("\${data}/PXD060757.sdrf.tsv")
+                input[1] = f
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
 }
