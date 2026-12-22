@@ -335,10 +335,9 @@ singularity build sdrf-agentic-annotator.sif docker://ghcr.io/bigbio/sdrf-agenti
 
 and point the profile at it, or add the cached pull into the shared cache directory.
 
-The pinned image (sdrf-skills `sha-2425028`) has no `sdrf-tools provenance` command, so the pipeline
-skips its provenance steps with a warning (see [output.md](output.md#provenance-record)). The digest and
-the `SDRF_SKILLS_IMAGE` tag are bumped in a later change, once bigbio/sdrf-skills#244 is merged and its
-image is built; the provenance steps then run without a change to the pipeline.
+The pinned image (sdrf-skills `sha-91cffce`) has the `sdrf-tools provenance` command, so the pipeline
+writes and checks the provenance record (see [output.md](output.md#provenance-record)). A custom image
+built on an older sdrf-skills bundle skips the provenance steps with a warning.
 
 The skills in `modules/local/*/skills/` must have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile. Nextflow cannot load them from bigbio/sdrf-skills yet (see

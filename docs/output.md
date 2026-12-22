@@ -95,11 +95,10 @@ SDRF before and after the step:
 | refine          | The published record of the existing SDRF (`<stem>.provenance.json` next to `ref_sdrf`, or fetched from bigbio/sdrf-annotated-datasets with it) is continued when its last entry ends with the existing SDRF's digest, as that repository's CI requires (`--base-record`). Otherwise the record starts with an `import` of the existing SDRF by the pipeline (maintainer), with a warning if a record was set aside. Then `annotate` by `sdrf-annotate` with the cells the refine agent changed, or no entry when the refined SDRF is the existing one unchanged. The review of the existing SDRF is not recorded.                                                                                                                                                      |
 | review-existing | `import` of the SDRF in `ref_dir` by the pipeline (maintainer), then its reviews. A `<PXD>.provenance.json` in `ref_dir` is not continued.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
-The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-2425028`, which has no
-`sdrf-tools provenance` command yet. Until the image is rebuilt on an sdrf-skills release with it
-(bigbio/sdrf-skills#244), the pipeline writes no record: each provenance step logs a warning in its
-task output, `final/` has no `<PXD>.provenance.json`, and `<PXD>.provenance_check.txt` says the check
-was skipped.
+The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
+`sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an older image the provenance steps
+log a warning in their task output, `final/` has no `<PXD>.provenance.json`, and
+`<PXD>.provenance_check.txt` says the check was skipped.
 
 ### Refine mode
 
