@@ -26,6 +26,7 @@ process SDRF_DATASETS_TREE {
 
     // Exit 2 is a failed request (network, rate limit); any other failure is final.
     errorStrategy task.exitStatus == 2 && task.attempt <= 3 ? 'retry' : 'terminate'
+    maxRetries 3
 
     input:
     repo: String

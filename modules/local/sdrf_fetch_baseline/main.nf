@@ -25,6 +25,7 @@ process SDRF_FETCH_BASELINE {
 
     // Exit 2 is a failed lookup or download (network); any other failure is final.
     errorStrategy task.exitStatus == 2 && task.attempt <= 3 ? 'retry' : 'terminate'
+    maxRetries 3
 
     input:
     record(

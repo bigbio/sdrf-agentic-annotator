@@ -83,6 +83,9 @@ review did not run or wrote no record) loses its `<PXD>.provenance.json`, and a 
 `failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`. A `final/`
 folder that holds an input of the run (a `ref_sdrf` or `ref_dir` of the samplesheet, or the published record
 next to a `ref_sdrf`) is kept, with a warning, and so is the `final/` folder of a PXD that refine mode skipped.
+This includes a folder that holds a symbolic link named as an input, and one that a file in a `ref_dir`
+links into. A record or folder that resolves outside `--outdir` (a `<PXD>/` folder that is a symbolic
+link to another place) is never deleted: it is kept, with a warning.
 The published record of a `ref_sdrf` is never deleted either: when a refined SDRF is published over a `ref_sdrf`
 in `<PXD>/`, the record next to it is kept, with a warning, and describes the replaced SDRF, not the refined one
 (the refined SDRF's record is in `final/`). Keep a `ref_sdrf` out of `--outdir` to avoid this. A file or folder that cannot be deleted is

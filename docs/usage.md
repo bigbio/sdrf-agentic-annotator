@@ -68,7 +68,10 @@ How refine mode works:
 3. **Same review for both** — the pipeline runs the deterministic `SDRF_COVERAGE` precheck and the
    independent `SDRF_REVIEW` on the baseline and on the refined SDRF. The pipeline copies the
    baseline into the work directory first: the reviewed copy is never touched by the agent, which
-   works on a separate copy, and a `ref_sdrf` file on disk is never changed.
+   works on a separate copy, and the agents never change a `ref_sdrf` file on disk. Publication
+   does when the `ref_sdrf` lies where the run publishes (`<PXD>/` or `<PXD>/final/` under
+   `--outdir`): the published SDRF replaces it, and a kept baseline with lone-CR line endings is
+   replaced by its LF copy. Keep every `ref_sdrf` out of `--outdir`.
 4. **Acceptance gate** — a refined SDRF is accepted only when all of these hold:
    - the refined review verdict is `PASS`,
    - the refined coverage is measurable and not worse than the baseline's, and

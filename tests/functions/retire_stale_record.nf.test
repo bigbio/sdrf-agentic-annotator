@@ -117,6 +117,88 @@ nextflow_function {
         }
     }
 
+    // A ref_sdrf that is a symbolic link inside final/ to a file elsewhere: deleting final/ would delete the link,
+    // the path the samplesheet names, so the folder is kept
+    test("a final/ folder that holds a linked ref_sdrf is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def ext = file("${outputDir}/ext")
+                ext.mkdirs()
+                ext.resolve('PXD000007.sdrf.tsv').text = 'source name\\n'
+                def dir = file("${outputDir}/out/PXD000007/final")
+                dir.mkdirs()
+                java.nio.file.Files.createSymbolicLink(dir.resolve('PXD000007.sdrf.tsv'), ext.resolve('PXD000007.sdrf.tsv'))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000007/final'
+                input[2] = ["${outputDir}/out/PXD000007/final/PXD000007.sdrf.tsv"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert java.nio.file.Files.isSymbolicLink(java.nio.file.Paths.get("${outputDir}/out/PXD000007/final/PXD000007.sdrf.tsv"))
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // review-existing mode reads <ref_dir>/<PXD>.sdrf.tsv: when that file links to the SDRF in an earlier final/,
+    // deleting final/ would delete the SDRF the samplesheet still reads, so the folder is kept
+    test("a final/ folder that a file of a ref_dir links into is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000008/final")
+                dir.mkdirs()
+                dir.resolve('PXD000008.sdrf.tsv').text = 'source name\\n'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('PXD000008.sdrf.tsv'), dir.resolve('PXD000008.sdrf.tsv'))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000008/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000008/final/PXD000008.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // A PXD folder in the output directory that links elsewhere: this run cannot tell that it published what lies
+    // there, so nothing is deleted
+    test("a final/ folder outside the output directory is not deleted") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def ext = file("${outputDir}/elsewhere/final")
+                ext.mkdirs()
+                ext.resolve('keep.txt').text = 'x'
+                file("${outputDir}/out").mkdirs()
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/out/PXD000009"), java.nio.file.Paths.get("${outputDir}/elsewhere"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000009/final'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/elsewhere/final/keep.txt").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('outside the output directory') && !log.contains('Deleted ')
+        }
+    }
+
     // A deletion that fails is reported, not logged as done: File.delete() refuses a folder that is not empty
     test("a record that cannot be deleted is kept and reported") {
         when {

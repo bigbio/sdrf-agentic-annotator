@@ -595,6 +595,10 @@ def retireStaleRecord(outdir, rel, inputs = []) {
     if (!f.exists()) {
         return false
     }
+    if (outsideOutdir(outdir, f)) {
+        log.warn("Kept ${f}: it resolves to ${f.toRealPath()}, outside the output directory, so this run does not delete it. Check it by hand.")
+        return false
+    }
     def input = inputOf(f, inputs)
     if (input) {
         log.warn("Kept ${f}: this run wrote no provenance record for the files next to it, but the record belongs to an input of this run (${input}). It may not describe the files next to it.")
@@ -609,15 +613,34 @@ def retireStaleRecord(outdir, rel, inputs = []) {
 }
 
 // The first of `inputs` (the samplesheet's ref_sdrf and ref_dir paths) that deleting the file or folder `f` would
-// delete: an input, or the published record of a ref_sdrf (publishedRecord), that is `f` or lies in it. Real paths are
-// compared, so a symbolic link to the output directory or to an input does not hide one. Null if there is none.
+// delete: an input, a file or link in a ref_dir (the SDRF and the files that review-existing mode reads from it), or
+// the published record of a ref_sdrf (publishedRecord), that is `f` or lies in it. Each is compared by its real path,
+// so a symbolic link to the output directory or to an input does not hide one, and by its own absolute path, so a
+// symbolic link inside `f` that points elsewhere is kept too (deleting `f` would delete the link). Null if there is none.
 def inputOf(f, inputs) {
     def real = f.toRealPath()
+    def lexical = f.toAbsolutePath().normalize()
     return (inputs ?: []).find { p ->
         def i = file(p as String)
-        def rec = i.exists() && !i.isDirectory() ? publishedRecord(i) : null
-        [i, rec].findAll { q -> q && q.exists() }.any { q -> q.toRealPath().startsWith(real) }
+        def paths = [i]
+        if (java.nio.file.Files.isDirectory(i)) {
+            paths += java.nio.file.Files.walk(i).withCloseable { w -> w.limit(10000).collect(java.util.stream.Collectors.toList()) }
+        }
+        else if (i.exists()) {
+            paths << publishedRecord(i)
+        }
+        paths
+            .findAll { q -> q && java.nio.file.Files.exists(q, java.nio.file.LinkOption.NOFOLLOW_LINKS) }
+            .any { q ->
+                q.toAbsolutePath().normalize().startsWith(lexical) || (q.exists() && q.toRealPath().startsWith(real))
+            }
     }
+}
+
+// Whether `f` lies outside the output directory once symbolic links are followed (a PXD folder in it that links
+// elsewhere). The retire helpers never delete such a file or folder: this run cannot tell that it published it.
+def outsideOutdir(outdir, f) {
+    return !f.toRealPath().startsWith(file(outdir as String).toRealPath())
 }
 
 // Delete the folder <outdir>/<rel> (a PXD's final/) that an earlier run published, when this run's summary says the
@@ -632,6 +655,10 @@ def retireStaleFolder(outdir, rel, inputs = []) {
     }
     def f = file(outdir as String).resolve(rel as String)
     if (!f.exists()) {
+        return false
+    }
+    if (outsideOutdir(outdir, f)) {
+        log.warn("Kept ${f}: it resolves to ${f.toRealPath()}, outside the output directory, so this run does not delete it. Check it by hand.")
         return false
     }
     def input = inputOf(f, inputs)
