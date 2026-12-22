@@ -444,7 +444,11 @@ CHECKS = ["spec_compliance", "ontology_integrity", "source_evidence", "file_mapp
 
 def has_provenance():
     tool = shutil.which("sdrf-tools")
-    return tool is not None and subprocess.run([tool, "provenance", "--help"], capture_output=True).returncode == 0
+    found = tool is not None and subprocess.run([tool, "provenance", "--help"], capture_output=True).returncode == 0
+    if not found and os.environ.get("REQUIRE_SDRF_PROVENANCE") == "1":
+        # CI installs the pinned sdrf-skills, so a missing command there is an error, not a reason to skip
+        raise RuntimeError("REQUIRE_SDRF_PROVENANCE=1 but the sdrf-tools on PATH has no provenance command")
+    return found
 
 
 def report(sdrf, verdict, findings=()):

@@ -87,9 +87,13 @@ jobs:
           git clone --quiet --filter=blob:none https://github.com/bigbio/sdrf-skills.git sdrf-skills
           git -C sdrf-skills checkout --quiet "$SHA"
       - name: Install
-        run: pip install pytest pyyaml requests "sdrf-pipelines>=2.0.0"
+        run: |
+          pip install pytest pyyaml requests "sdrf-pipelines>=2.0.0"
+          # sdrf-tools of the pinned commit, for the provenance CLI tests (its tools/provenance.py is stdlib only)
+          pip install --no-deps ./sdrf-skills
       - name: Run pytest
         env:
+          REQUIRE_SDRF_PROVENANCE: "1"
           PATTERN_CARDS_DIR: sdrf-skills/skills/sdrf-annotate/references/patterns
           PYTHONPATH: bin:sdrf-skills
         run: |
