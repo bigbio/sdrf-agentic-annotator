@@ -147,7 +147,11 @@ core template (base, sample-metadata, ms-proteomics) declared at 1.x becomes v2.
 keeps its version, and the lesSDRF column `comment[tool metadata]` becomes `comment[sdrf annotation tool]`.
 If both columns exist, the legacy value fills each row where `comment[sdrf annotation tool]` is empty,
 `not available` or `not applicable`, and the legacy column goes. The agent's entry (`annotate`, or `revise` with the cells changed) and the review then cover these cells, and an
-evidence manifest bound to the agent's bytes gets a copy bound to the declared content. The stamp cannot make
+evidence manifest bound to the agent's bytes gets a copy bound to the declared content. In that copy a claim
+whose `scope` is on `comment[tool metadata]` loses its scope: `sdrf-tools manifest-scope` would find no such
+column, and it refuses a scope on `comment[sdrf annotation tool]`. The agent's `<PXD>.validation.txt` is of the
+SDRF before this change, so the review gets, and the folder publishes, a copy with the output and exit code of
+`parse_sdrf validate-sdrf` on the declared SDRF appended. The stamp cannot make
 this change: `sdrf-tools` refuses a `stamp` entry that changes any column but `source name` and
 `comment[sdrf annotation tool]`. An existing SDRF (the baseline of refine mode, the SDRF of review-existing
 mode) is not changed, as its import entry and published record describe its bytes. Nothing else is migrated:

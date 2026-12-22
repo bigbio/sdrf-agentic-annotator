@@ -19,12 +19,21 @@ nextflow_workflow {
                 def oldDigest = java.security.MessageDigest.getInstance('SHA-256').digest(old.bytes).encodeHex().toString()
                 def bound = file("${outputDir}/old/PXD000001.evidence.json")
                 bound.text = '{"artifact_sha256": "' + oldDigest + '", "claims": []}'
+                def checked = file("${outputDir}/old/PXD000001.validation.txt")
+                checked.text = 'agent validation\\n'
                 def v2 = file("${outputDir}/v2/PXD000002.sdrf.tsv")
                 v2.parent.mkdirs()
                 v2.text = old.text.replace('\\tv1.1.0\\t', '\\tv2.0.0\\t').replace('NT=ms-proteomics;VV=v1.1.0', 'NT=ms-proteomics;VV=v2.0.0')
+                def kept = file("${outputDir}/v2/PXD000002.validation.txt")
+                kept.text = 'agent validation\\n'
+                // a refined SDRF has no validation output
+                def refined = file("${outputDir}/refined/PXD000003.sdrf.tsv")
+                refined.parent.mkdirs()
+                refined.text = old.text
                 input[0] = channel.of(
-                    record(pxd: 'PXD000001', sdrf: old, manifest: bound, report: 'kept'),
-                    record(pxd: 'PXD000002', sdrf: v2, manifest: null, report: 'kept'),
+                    record(pxd: 'PXD000001', sdrf: old, manifest: bound, validation: checked, report: 'kept'),
+                    record(pxd: 'PXD000002', sdrf: v2, manifest: null, validation: kept, report: 'kept'),
+                    record(pxd: 'PXD000003', sdrf: refined, manifest: null),
                 )
                 """
             }
@@ -36,7 +45,7 @@ nextflow_workflow {
             def column = { r, name -> def t = rows(r); def i = t[0].findIndexValues { it == name }; t.drop(1).collect { row -> i.collect { row[it as int] } }.flatten().unique() }
             assertAll(
                 { assert workflow.success },
-                { assert out.size() == 2 },
+                { assert out.size() == 3 },
                 { assert path(out['PXD000001'].sdrf.toString()).fileName.toString() == 'PXD000001.sdrf.tsv' },
                 { assert column(out['PXD000001'], 'comment[sdrf version]') == ['v2.0.0'] },
                 // the core template is raised; human and cell-lines keep v1.1.0
@@ -45,6 +54,14 @@ nextflow_workflow {
                 { assert path(out['PXD000001'].manifest.toString()).json.artifact_sha256 == java.security.MessageDigest.getInstance('SHA-256').digest(new File(out['PXD000001'].sdrf.toString()).bytes).encodeHex().toString() },
                 { assert path("${outputDir}/old/PXD000001.evidence.json").json.artifact_sha256 != path(out['PXD000001'].manifest.toString()).json.artifact_sha256 },
                 { assert out['PXD000001'].report == 'kept' },
+                // the agent's validation of the SDRF before the declarations comes with a validation of the declared SDRF
+                { assert path(out['PXD000001'].validation.toString()).fileName.toString() == 'PXD000001.validation.txt' },
+                { assert new File(out['PXD000001'].validation.toString()).text.startsWith('agent validation\n') },
+                { assert new File(out['PXD000001'].validation.toString()).text.contains('## parse_sdrf validate-sdrf on the SDRF with the SDRF 2.0.0 declarations of the pipeline (exit ') },
+                { assert new File("${outputDir}/old/PXD000001.validation.txt").text == 'agent validation\n' },
+                { assert new File(out['PXD000002'].validation.toString()).text == 'agent validation\n' },
+                { assert column(out['PXD000003'], 'comment[sdrf version]') == ['v2.0.0'] },
+                { assert out['PXD000003'].validation == null },
                 { assert new File(out['PXD000002'].sdrf.toString()).bytes == new File("${outputDir}/v2/PXD000002.sdrf.tsv").bytes },
                 { assert out['PXD000002'].manifest == null },
                 // the input is not changed

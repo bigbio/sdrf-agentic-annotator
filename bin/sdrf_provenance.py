@@ -131,10 +131,12 @@ def lf_line_endings(src, dst):
     return lf != raw
 
 
-def rebind_manifest(manifest, manifest_out, src, dst):
+def rebind_manifest(manifest, manifest_out, src, dst, unscope=()):
     """Write MANIFEST to MANIFEST_OUT with artifact_sha256 moved from the digest of SRC to that of DST (its LF copy),
     when it is bound to SRC and the digests differ (an sdrf-tools that folds only CRLF). Only the digest's characters
-    change. A manifest bound to anything else is not written: it stays as it was. Returns whether it was written."""
+    change, unless a claim's `scope` names a column in UNSCOPE (lowercase headers that DST no longer has): that claim
+    loses its scope, as `manifest-scope` would fail it, and the manifest is written anew. A manifest bound to anything
+    else is not written: it stays as it was. Returns whether it was written."""
     old, new = digest(src), digest(dst)
     raw = Path(manifest).read_bytes()
     try:
@@ -143,8 +145,17 @@ def rebind_manifest(manifest, manifest_out, src, dst):
         return False
     if old == new or not isinstance(body, dict) or body.get("artifact_sha256") != old:
         return False
+    claims = body.get("claims")
+    unscoped = [
+        {k: v for k, v in c.items() if k != "scope"}
+        if isinstance(c, dict) and isinstance(c.get("scope"), dict) and str(c["scope"].get("column", "")).strip().lower() in unscope
+        else c
+        for c in claims
+    ] if isinstance(claims, list) else claims
     out = re.sub(rb'("artifact_sha256"\s*:\s*")' + old.encode() + rb'(")', rb"\g<1>" + new.encode() + rb"\g<2>", raw)
-    if json.loads(out.decode("utf-8-sig")) != {**body, "artifact_sha256": new}:
+    if unscoped != claims:
+        out = (json.dumps({**body, "artifact_sha256": new, "claims": unscoped}, indent=2) + "\n").encode()
+    elif json.loads(out.decode("utf-8-sig")) != {**body, "artifact_sha256": new}:
         out = (json.dumps({**body, "artifact_sha256": new}, indent=2) + "\n").encode()
     Path(manifest_out).write_bytes(out)
     return True

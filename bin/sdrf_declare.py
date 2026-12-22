@@ -2,6 +2,7 @@
 """Declare SDRF 2.0.0 in an SDRF that an agent wrote, before it is reviewed.
 
 usage: sdrf_declare.py IN.sdrf.tsv OUT.sdrf.tsv [--manifest MANIFEST --manifest-out MANIFEST_OUT]
+                       [--validation VALIDATION --validation-out VALIDATION_OUT]
 
 The specification is 2.0.0 (README.adoc, Migrating from 1.x to 2.0.0), and 2.0.0 rules apply whatever a file
 declares. Agents still copy 1.x declarations from a baseline or an older SDRF, so:
@@ -21,12 +22,16 @@ provenance entry covers them (sdrf-tools refuses a stamp entry that changes any 
 needs no change is copied byte for byte. Otherwise it is written with LF line endings, blank lines dropped and a
 missing final newline kept missing, as bin/sdrf_stamp.py does. With --manifest, an evidence manifest bound to IN
 (its artifact_sha256 is the digest of IN) is written to MANIFEST_OUT bound to OUT; one bound to anything else, or
-an unchanged file, writes no MANIFEST_OUT.
+an unchanged file, writes no MANIFEST_OUT. A claim of that manifest whose `scope` is on `comment[tool metadata]` loses
+its scope: `sdrf-tools manifest-scope` would find no such column in OUT, and it refuses a scope on
+`comment[sdrf annotation tool]`. With --validation, the agent's validation output of IN is written to VALIDATION_OUT
+followed by the output and exit code of `parse_sdrf validate-sdrf` on OUT, when OUT differs from IN.
 """
 import argparse
 import csv
 import io
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -101,6 +106,15 @@ def declare(rows):
     return [header] + body
 
 
+def validate(path):
+    """Exit code and output of `parse_sdrf validate-sdrf` on PATH (with the OLS cache only, as SDRF_STAMP runs it)."""
+    try:
+        p = subprocess.run(["parse_sdrf", "validate-sdrf", "--sdrf_file", str(path), "--use_ols_cache_only"], capture_output=True, text=True, timeout=1800)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "not run", f"{type(e).__name__}: {e}"
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
 def read_rows(text):
     # Any line ending (CRLF, or CR alone) is a row break; blank lines are dropped, as in bin/sdrf_stamp.py
     return [row for row in csv.reader(io.StringIO(text.replace("\r\n", "\n").replace("\r", "\n")), delimiter="\t", quoting=csv.QUOTE_NONE) if row]
@@ -112,6 +126,8 @@ def main(argv=None):
     parser.add_argument("dst")
     parser.add_argument("--manifest")
     parser.add_argument("--manifest-out")
+    parser.add_argument("--validation")
+    parser.add_argument("--validation-out")
     args = parser.parse_args(argv)
     raw = Path(args.src).read_bytes()
     text = raw.decode("utf-8")
@@ -120,6 +136,7 @@ def main(argv=None):
         Path(args.dst).write_bytes(raw)
         return 0
     before = [list(r) for r in rows]
+    legacy = LEGACY_TOOL in [h.strip().lower() for h in rows[0]]
     rows = declare(rows)
     if rows == before:
         Path(args.dst).write_bytes(raw)
@@ -131,7 +148,15 @@ def main(argv=None):
         written = written[:-1]
     Path(args.dst).write_bytes(written.encode("utf-8"))
     if args.manifest and args.manifest_out:
-        sdrf_provenance.rebind_manifest(args.manifest, args.manifest_out, args.src, args.dst)
+        sdrf_provenance.rebind_manifest(args.manifest, args.manifest_out, args.src, args.dst, unscope={LEGACY_TOOL} if legacy else ())
+    if args.validation and args.validation_out:
+        code, output = validate(args.dst)
+        text = Path(args.validation).read_text(encoding="utf-8", errors="replace").rstrip("\n")
+        Path(args.validation_out).write_text(
+            f"{text}\n\n## parse_sdrf validate-sdrf on the SDRF with the SDRF 2.0.0 declarations of the pipeline (exit {code})\n\n"
+            f"The output above is of the SDRF before the pipeline changed its declarations; this is of the file as reviewed.\n\n{output}\n",
+            encoding="utf-8",
+        )
     return 0
 
 

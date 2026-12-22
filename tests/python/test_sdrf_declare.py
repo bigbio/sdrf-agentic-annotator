@@ -71,3 +71,42 @@ def test_a_declared_file_has_its_manifest_bound_to_the_new_content(tmp_path):
     assert dst.read_bytes() == b"source name\tcomment[sdrf version]\tcomment[sdrf template]\na\tv2.0.0\tNT=ms-proteomics;VV=v2.0.0"
     assert json.loads((tmp_path / "m2.json").read_text()) == {"artifact_sha256": hashlib.sha256(dst.read_bytes()).hexdigest(), "claims": []}
     assert src.read_bytes() == raw
+
+
+def test_a_scope_on_the_renamed_tool_column_is_dropped_from_the_rebound_manifest(tmp_path):
+    # manifest-scope would find no comment[tool metadata] in the declared SDRF and fail the claim, and it refuses a
+    # scope on comment[sdrf annotation tool] (an SDRF metadata column): the claim stays, without its scope
+    src = tmp_path / "in.tsv"
+    raw = b"source name\tcomment[sdrf version]\tcomment[tool metadata]\tcomment[instrument]\na\tv2.0.0\tlesSDRF v1\tNT=Q Exactive\n"
+    src.write_bytes(raw)
+    tool = {"id": "c1", "location": "comment[tool metadata]", "value": "lesSDRF v1", "scope": {"column": "Comment[Tool Metadata]", "basis": "direct", "all_rows": True}}
+    instrument = {"id": "c2", "location": "comment[instrument]", "value": "NT=Q Exactive", "scope": {"column": "comment[instrument]", "basis": "direct", "all_rows": True}}
+    manifest = tmp_path / "m.json"
+    manifest.write_text(json.dumps({"artifact_sha256": hashlib.sha256(raw).hexdigest(), "claims": [tool, instrument]}))
+    dst = tmp_path / "out.tsv"
+    assert sdrf_declare.main([str(src), str(dst), "--manifest", str(manifest), "--manifest-out", str(tmp_path / "m2.json")]) == 0
+    out = json.loads((tmp_path / "m2.json").read_text())
+    assert out["artifact_sha256"] == hashlib.sha256(dst.read_bytes()).hexdigest()
+    assert out["claims"] == [{k: v for k, v in tool.items() if k != "scope"}, instrument]
+
+
+def test_a_declared_file_gets_its_validation_with_a_validation_of_the_declared_sdrf(tmp_path, monkeypatch):
+    # The agent's validation output is of the SDRF before the declarations: the review and the published folder get
+    # it with the validation of the file they see
+    src = tmp_path / "in.tsv"
+    src.write_bytes(b"source name\tcomment[sdrf version]\na\tv1.1.0\n")
+    validation = tmp_path / "v.txt"
+    validation.write_text("agent validation\n")
+    seen = []
+    monkeypatch.setattr(sdrf_declare, "validate", lambda path: seen.append(path) or (1, "ERROR: something"))
+    dst = tmp_path / "out.tsv"
+    assert sdrf_declare.main([str(src), str(dst), "--validation", str(validation), "--validation-out", str(tmp_path / "v2.txt")]) == 0
+    assert seen == [str(dst)]
+    text = (tmp_path / "v2.txt").read_text()
+    assert text.startswith("agent validation\n")
+    assert "parse_sdrf validate-sdrf" in text and "(exit 1)" in text and "ERROR: something" in text
+    assert validation.read_text() == "agent validation\n"
+    # An unchanged SDRF keeps its validation: none is written
+    src.write_bytes(b"source name\tcomment[sdrf version]\na\tv2.0.0\n")
+    assert sdrf_declare.main([str(src), str(tmp_path / "out2.tsv"), "--validation", str(validation), "--validation-out", str(tmp_path / "v3.txt")]) == 0
+    assert not (tmp_path / "v3.txt").exists()
