@@ -356,8 +356,8 @@ commands and the pattern cards. An image built on an older bundle without `sdrf-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). For now `sdrf-annotate` is at sdrf-skills `855370a` and
-`sdrf-adversarial-review` at `ae52a68`, behind the image's `16421b6`. Nextflow cannot load them from bigbio/sdrf-skills yet (see
+default and the study-design paragraph). Both are at sdrf-skills `16421b6`, the image's commit.
+Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
 
 ## Agent requests
@@ -370,6 +370,10 @@ the skills cannot know:
 - Their requests name `SDRF_REVIEW` as the external reviewer, so they write `<PXD>.validation.txt`
   and do not review their own SDRF.
 - The runner has no MCP tools. The agents use `sdrf-tools fetch` and `sdrf-tools ols` instead.
+- `SDRF_ANNOTATE`, `SDRF_REFINE` and `SDRF_REVISE` skip the skill's provenance append (Step 9.5 item 2):
+  the pipeline writes `<PXD>.provenance.json`. They are told to declare SDRF 2.0.0 (`v2.0.0`, the core
+  templates at 2.0.0, other templates at their own version); refine may change these declarations of
+  the baseline without a source. `SDRF_DECLARE` raises any 1.x declaration they leave before the review.
 - The reviewer receives the original request, the SDRF, the evidence manifest, the validation
   output, `evidence/` and the coverage precheck. It records `confidence` and `coverage`.
 

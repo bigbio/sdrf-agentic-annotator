@@ -12,8 +12,10 @@ agent SDRF_REVISE {
         format. Each shell command is stopped after 45 minutes (or 15 minutes of CPU time).
         `evidence/`, if present, holds the record from `sdrf-tools fetch`. You have network access, so
         this is not offline mode.
-        The input files are read-only links. Copy `samples.tsv` and `technical.tsv` to `revised/` and fix
-        them there; if they are missing, write them from the SDRF first.
+        The input files are read-only links. Copy `samples.tsv`, `technical.tsv` and `runs.tsv` (if there is one)
+        to `revised/` and fix them there; if `samples.tsv` or `technical.tsv` is missing, write it from the SDRF
+        first. If there is no `runs.tsv` and the SDRF has a column whose values differ between the runs of one
+        source, write `revised/runs.tsv` from the SDRF before you rebuild, so the rebuild keeps those per-file values.
         In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt or raw files.
@@ -27,6 +29,7 @@ agent SDRF_REVISE {
         review: Path,
         samples: Path?,
         technical: Path?,
+        runs: Path?,
         evidence: Path?,
         trigger_reason: String?,
         checks: Path?,
@@ -42,6 +45,7 @@ agent SDRF_REVISE {
         report: file("revised/${pxd}.revision.md"),
         samples: file("revised/samples.tsv"),
         technical: file("revised/technical.tsv"),
+        runs: file("revised/runs.tsv", optional: true),
     )
 
     prompt:
@@ -63,7 +67,8 @@ agent SDRF_REVISE {
     Every turn is a model request and every file you read is sent again with every later request: combine independent lookups into one shell command per turn, and read a file larger than 40 KB only in the parts you need (grep, sed -n).
     Do not ask questions.
     External reviewer: a separate pipeline task runs `sdrf-adversarial-review` in a fresh context.
-    Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL.
+    Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL. Skip Step 9.5 item 2 and do not run `sdrf-tools provenance`: the pipeline writes `${pxd}.provenance.json` itself.
+    Declare SDRF 2.0.0: `comment[sdrf version]` `v2.0.0`, and the core templates (base, sample-metadata, ms-proteomics) at the `latest` version in templates.yaml (2.0.0); every other template keeps its released version (`human` v1.1.0). The tool goes into `comment[sdrf annotation tool]`, never `comment[tool metadata]`. After you finish, the pipeline raises a 1.x version or core template to v2.0.0 before the review, so validate against the 2.0.0 templates.
     Before you give the status, list revised/ and write any of these files that is missing; the task fails without every one of them: `revised/${pxd}.sdrf.tsv`; `revised/${pxd}.evidence.json`; `revised/${pxd}.validation.txt` (the full output of `parse_sdrf validate-sdrf` on the revised SDRF); `revised/${pxd}.revision.md` (what changed and why); `revised/samples.tsv`; `revised/technical.tsv`.
     Write the outputs to `revised/` with the default names. Name the report ${pxd}.revision.md: for
     each finding, say what you changed or why you did not.

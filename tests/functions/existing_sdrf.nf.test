@@ -23,6 +23,8 @@ nextflow_function {
             assert r.validation.toString().endsWith('PXD000001.validation.txt')
             assert r.samples.toString().endsWith('samples.tsv')
             assert r.technical == null
+            // the per-file values of a revision's rebuild
+            assert r.runs.toString().endsWith('existing/PXD000001/runs.tsv')
             assert r.report == null
             assert r.evidence.toString().endsWith('existing/PXD000001/evidence')
         }
@@ -42,6 +44,7 @@ nextflow_function {
             def r = function.result
             assert r.sdrf.toString().endsWith('PXD000002.sdrf.tsv')
             assert r.manifest == null
+            assert r.runs == null
             assert r.evidence == null
         }
     }

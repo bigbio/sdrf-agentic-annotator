@@ -16,6 +16,7 @@ The pipeline writes all files to `--outdir`.
     ├── <PXD>.coverage.json
     ├── samples.tsv
     ├── technical.tsv
+    ├── runs.tsv            only if the agent wrote file-specific values
     ├── evidence/
     ├── final/              only if the last review passed (annotate mode)
     │   ├── <PXD>.sdrf.tsv  the passing SDRF with `NT=sdrf-agentic-annotator;VV=v<version>` as its annotation tool and its samples named `<PXD>-Sample-<n>`
@@ -33,7 +34,8 @@ The pipeline writes all files to `--outdir`.
     │   ├── <PXD>.review.json
     │   ├── <PXD>.provenance.json  the provenance record up to this review
     │   ├── samples.tsv
-    │   └── technical.tsv
+    │   ├── technical.tsv
+    │   └── runs.tsv        only if there is one
     └── revised_2/          only with --max_revise 2, if the review in revised/ failed too
         └── ...             the same files as revised/
 ```
@@ -47,7 +49,7 @@ The pipeline writes all files to `--outdir`.
 | `<PXD>.validation.txt`         | Each validation command, its output and its exit code. The reviewer receives this file.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `<PXD>.report.md`              | What the agent annotated, the review status (`REVIEW_PENDING_EXTERNAL`) and the open items.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `<PXD>.coverage.json`          | The `coverage` block of `sdrf-tools audit-existing --json`: `deposited_runs`, `annotated_runs`, `matched_runs`, `fraction`, `missing` and `invented`. If PRIDE cannot be read, it has `fraction: null` and an `error`.                                                                                                                                                                                                                                                                                                                       |
-| `samples.tsv`, `technical.tsv` | The tables that `sdrf-tools build` turns into the SDRF. The revise agent edits these, not the SDRF.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `samples.tsv`, `technical.tsv` | The tables that `sdrf-tools build` turns into the SDRF. The revise agent edits these, not the SDRF. `runs.tsv`, when the agent wrote one, holds the values that differ between the runs of one source; it is published and passed to the revise agent with them.                                                                                                                                                                                                                                                                             |
 | `evidence/`                    | The project record from `sdrf-tools fetch` that the evidence manifest cites.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `<PXD>.review.json`            | The independent review report, in the schema of the `sdrf-adversarial-review` review contract.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `revised/<PXD>.revision.md`    | Each review finding, and what the revise agent changed for it or why it did not.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -138,6 +140,24 @@ it accepts the record because its sdrf-tools (bigbio/sdrf-skills#247) folds a lo
 have one digest and the same rows. The `sdrf-tools` of the pinned image (sdrf-skills `sha-91cffce`) does not
 fold a lone CR yet. That is why an existing SDRF with lone CR line endings and a published record is still
 skipped: its bytes must stay as they are, and this sdrf-tools cannot diff them.
+
+After `SDRF_LINE_ENDINGS`, the SDRF of the annotate, refine and revise agents declares SDRF 2.0.0 before
+its review (`SDRF_DECLARE`, `bin/sdrf_declare.py`): a 1.x `comment[sdrf version]` (or a missing one) becomes `v2.0.0`, a
+core template (base, sample-metadata, ms-proteomics) declared at 1.x becomes v2.0.0 while every other template
+keeps its version, and the lesSDRF column `comment[tool metadata]` becomes `comment[sdrf annotation tool]`.
+If both columns exist, the legacy value fills each row where `comment[sdrf annotation tool]` is empty,
+`not available` or `not applicable`, and the legacy column goes. The agent's entry (`annotate`, or `revise` with the cells changed) and the review then cover these cells, and an
+evidence manifest bound to the agent's bytes gets a copy bound to the declared content. In that copy a claim
+whose `scope` is on `comment[tool metadata]` loses its scope: `sdrf-tools manifest-scope` would find no such
+column, and it refuses a scope on `comment[sdrf annotation tool]`. The agent's `<PXD>.validation.txt` is of the
+SDRF before this change, so the review gets, and the folder publishes, a copy with the output and exit code of
+`parse_sdrf validate-sdrf` on the declared SDRF appended. The stamp cannot make
+this change: `sdrf-tools` refuses a `stamp` entry that changes any column but `source name` and
+`comment[sdrf annotation tool]`. An existing SDRF (the baseline of refine mode, the SDRF of review-existing
+mode) is not changed, as its import entry and published record describe its bytes. Nothing else is migrated:
+other 1.x forms (renamed columns, `TA=['C']`) are left to the agents. `sdrf-tools structure` in the review's
+checks reports them (`legacy-format`) with an image built on sdrf-skills `sha-16421b6` or later; the image
+pinned in `conf/base.config` (`sha-91cffce`, below) does not.
 
 The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
 `sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an image built on an older bundle, such

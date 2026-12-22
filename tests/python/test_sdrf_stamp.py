@@ -106,3 +106,11 @@ def test_a_stamp_that_changes_no_cell_keeps_the_input_bytes(tmp_path):
     subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
     assert dst.read_bytes() == raw
     assert (tmp_path / "names.tsv").read_text() == "original source name\tsource name\nPXD1-Sample-1\tPXD1-Sample-1\n"
+
+
+def test_without_a_template_column_the_column_goes_before_the_factor_values():
+    # Appending it would put a comment column after the factor values (sdrf-tools structure: factor-values-not-last)
+    rows = [["source name", "comment[data file]", "factor value[disease]"], ["a", "a.raw", "normal"]]
+    out = sdrf_stamp.stamp(rows, "1.2.3")
+    assert out[0] == ["source name", "comment[data file]", TOOL, "factor value[disease]"]
+    assert out[1] == ["a", "a.raw", "NT=sdrf-agentic-annotator;VV=v1.2.3", "normal"]

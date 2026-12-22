@@ -12,7 +12,8 @@ agent SDRF_ANNOTATE {
         against it. Never search the whole filesystem (`find /`): on a cluster it hangs for tens of minutes.
         To read a PDF, run `pdftotext -layout <file>.pdf <file>.txt`; never write your own parser for a file
         format. Each shell command is stopped after 45 minutes (or 15 minutes of CPU time).
-        Keep `evidence/`, `samples.tsv` and `technical.tsv` in the working directory: later tasks read them.
+        Keep `evidence/`, `samples.tsv`, `technical.tsv` and `runs.tsv` (if you wrote one) in the working directory:
+        later tasks read them.
         In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt or raw files.
@@ -35,6 +36,7 @@ agent SDRF_ANNOTATE {
         report: file("${pxd}.report.md"),
         samples: file("samples.tsv"),
         technical: file("technical.tsv"),
+        runs: file("runs.tsv", optional: true),
         evidence: file("evidence"),
     )
 
@@ -57,7 +59,8 @@ agent SDRF_ANNOTATE {
     In `${pxd}.evidence.json`, keep facts genuinely absent from all sources in `"limitations": [...]`; if any column still has checkable ambiguity that an escalation pass could resolve, record `"uncertainties": [{"column": "<column>", "reason": "<what is ambiguous>", "candidate_sources": "<file or section>"}]`.
     Do not ask questions.
     External reviewer: a separate pipeline task runs `sdrf-adversarial-review` in a fresh context.
-    Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL.
-    Before you give the status, list the working directory and write any of these files that is missing; the task fails without every one of them: `${pxd}.sdrf.tsv`; `${pxd}.evidence.json` (the evidence manifest itself, not only a copy under evidence/); `${pxd}.validation.txt` (the full output of `parse_sdrf validate-sdrf` on the final SDRF); `${pxd}.report.md` (a short report: templates, sources, open questions); `samples.tsv`; `technical.tsv`; the folder `evidence/`.
+    Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL. Skip Step 9.5 item 2 and do not run `sdrf-tools provenance`: the pipeline writes `${pxd}.provenance.json` itself.
+    Declare SDRF 2.0.0: `comment[sdrf version]` `v2.0.0`, and the core templates (base, sample-metadata, ms-proteomics) at the `latest` version in templates.yaml (2.0.0); every other template keeps its released version (`human` v1.1.0). The tool goes into `comment[sdrf annotation tool]`, never `comment[tool metadata]`. After you finish, the pipeline raises a 1.x version or core template to v2.0.0 before the review, so validate against the 2.0.0 templates.
+    Before you give the status, list the working directory and write any of these files that is missing; the task fails without every one of them: `${pxd}.sdrf.tsv`; `${pxd}.evidence.json` (the evidence manifest itself, not only a copy under evidence/); `${pxd}.validation.txt` (the full output of `parse_sdrf validate-sdrf` on the final SDRF); `${pxd}.report.md` (a short report: templates, sources, open questions); `samples.tsv`; `technical.tsv`; the folder `evidence/`. Keep `runs.tsv` too if you wrote one: a revision rebuilds the SDRF from these tables.
     """
 }

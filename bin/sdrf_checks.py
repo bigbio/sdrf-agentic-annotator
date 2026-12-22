@@ -5,9 +5,9 @@ usage: sdrf_checks.py SDRF OUT.md [--record pride.json] [--files files.json] [--
 
 The `sdrf-adversarial-review` skill asks the reviewer to hash the artifact and to run
 `parse_sdrf validate-sdrf` for the active templates, `sdrf-tools check`, `score` and `structure`.
-Each of those is a turn of the review model; run here they cost none. OUT.md holds the SHA-256
-and every command with its exit code and output. The script never fails: a command that cannot
-run is reported in OUT.md.
+Each of those is a turn of the review model; run here they cost none. OUT.md holds the SHA-256 of
+the content (CRLF and a lone CR folded to LF, as `sdrf-tools digest`) and every command with its exit
+code and output. The script never fails: a command that cannot run is reported in OUT.md.
 """
 import csv
 import hashlib
@@ -23,6 +23,12 @@ import sdrf_label
 import sdrf_patterns
 
 TIMEOUT = 600
+
+
+def content_digest(sdrf):
+    """SHA-256 of the SDRF with CRLF and a lone CR folded to LF: the digest of `sdrf-tools digest`, which the review
+    skill compares with artifact_sha256. The digest of the bytes would make an unchanged CRLF SDRF look changed."""
+    return hashlib.sha256(Path(sdrf).read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
 
 
 def active_templates(sdrf):
@@ -76,7 +82,7 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
         "",
         "Run by the pipeline on this exact file before the review. Use these results; do not run these commands again.",
         "",
-        f"SHA-256: {hashlib.sha256(sdrf.read_bytes()).hexdigest()}",
+        f"SHA-256 (of the content, as `sdrf-tools digest`): {content_digest(sdrf)}",
         f"Active templates (from comment[sdrf template]): {', '.join(active_templates(sdrf)) or 'none declared'}",
         "",
     ]

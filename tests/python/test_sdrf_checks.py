@@ -103,3 +103,13 @@ def test_report_ends_with_a_design_section(tmp_path, monkeypatch):
     monkeypatch.setattr(sdrf_checks.sdrf_design, "section", lambda sdrf: "## Experimental design (sdrf_design.py)\n\nBLOCKER: y\n")
     text = sdrf_checks.report(write(tmp_path), run=lambda cmd: (0, "ok"))
     assert text.rstrip().endswith("BLOCKER: y")
+
+
+def test_the_hash_is_of_the_content_with_crlf_folded_to_lf(tmp_path):
+    # The review skill compares artifact_sha256 with `sdrf-tools digest`, which folds CRLF (and a lone CR) to LF:
+    # a CRLF SDRF that reaches the review unchanged must get that digest here, not the digest of its bytes
+    p = tmp_path / "crlf.sdrf.tsv"
+    p.write_bytes(b"source name\tcomment[data file]\r\na\ta.raw\r\n")
+    text = sdrf_checks.report(p, record=None, run=lambda cmd: (0, ""))
+    assert hashlib.sha256(b"source name\tcomment[data file]\na\ta.raw\n").hexdigest() in text
+    assert hashlib.sha256(p.read_bytes()).hexdigest() not in text
