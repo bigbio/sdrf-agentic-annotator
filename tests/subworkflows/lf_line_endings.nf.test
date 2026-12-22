@@ -1,0 +1,56 @@
+nextflow_workflow {
+
+    name "An SDRF with lone CR line endings gets LF ones before its first review"
+    script "subworkflows/local/lf_line_endings/main.nf"
+    workflow "LF_LINE_ENDINGS"
+    tag "unit"
+
+    // sdrf-tools cannot diff an SDRF whose rows end in a lone CR (`provenance append --diff-from`), so no revise or
+    // stamp entry could follow its review. Only such an SDRF is rewritten: every other one keeps its path, and so
+    // the task hashes of -resume.
+    test("a CR-only SDRF is rewritten with LF under its name; an LF one passes as it is") {
+
+        when {
+            workflow {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def cr = file("${outputDir}/cr/PXD000001.sdrf.tsv")
+                cr.parent.mkdirs()
+                cr.text = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\n', '\\r')
+                // A manifest bound to the CR bytes (the digest of sdrf-tools, which folds only CRLF)
+                def cr2 = file("${outputDir}/cr2/PXD000002.sdrf.tsv")
+                cr2.parent.mkdirs()
+                cr2.text = cr.text
+                def crDigest = java.security.MessageDigest.getInstance('SHA-256').digest(cr2.bytes).encodeHex().toString()
+                def bound = file("${outputDir}/cr2/PXD000002.evidence.json")
+                bound.text = '{"artifact_sha256": "' + crDigest + '", "claims": []}'
+                input[0] = channel.of(
+                    record(pxd: 'PXD000001', sdrf: cr, manifest: file("\${data}/PXD060757.evidence.json")),
+                    record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json")),
+                    record(pxd: 'PXD000002', sdrf: cr2, manifest: bound),
+                )
+                """
+            }
+        }
+
+        then {
+            def data = "${projectDir}/tests/data/stamp"
+            def out = workflow.out.sdrf.collectEntries { r -> [(r.pxd): r] }
+            assertAll(
+                { assert workflow.success },
+                { assert out.size() == 3 },
+                { assert out['PXD060757'].sdrf.toString() == "${data}/PXD060757.sdrf.tsv" },
+                { assert path(out['PXD000001'].sdrf.toString()).fileName.toString() == 'PXD000001.sdrf.tsv' },
+                { assert new File(out['PXD000001'].sdrf.toString()).bytes == new File("${data}/PXD060757.sdrf.tsv").bytes },
+                // a manifest bound to the LF content (or to anything but the CR bytes) is kept
+                { assert out['PXD000001'].manifest.toString() == "${data}/PXD060757.evidence.json" },
+                // one bound to the CR bytes is replaced by a copy bound to the LF content; the original is kept
+                { assert path(out['PXD000002'].manifest.toString()).fileName.toString() == 'PXD000002.evidence.json' },
+                { assert path(out['PXD000002'].manifest.toString()).json.artifact_sha256 == java.security.MessageDigest.getInstance('SHA-256').digest(new File("${data}/PXD060757.sdrf.tsv").bytes).encodeHex().toString() },
+                { assert path("${outputDir}/cr2/PXD000002.evidence.json").json.artifact_sha256 != path(out['PXD000002'].manifest.toString()).json.artifact_sha256 },
+                // the input is not changed
+                { assert new File("${outputDir}/cr/PXD000001.sdrf.tsv").bytes.toList().contains(13 as byte) },
+            )
+        }
+    }
+}

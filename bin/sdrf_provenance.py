@@ -4,7 +4,10 @@
 usage:
   sdrf_provenance.py review PXD --step STEP --sdrf SDRF --manifest MANIFEST --review REPORT
                      [--record RECORD] [--previous SDRF] [--baseline SDRF]
-                     --producer-model MODEL --reviewer-model MODEL --version VERSION
+                     --producer-model MODEL [--producer-effort EFFORT] --reviewer-model MODEL
+                     [--reviewer-effort EFFORT] --version VERSION
+  sdrf_provenance.py supported
+  sdrf_provenance.py line-endings IN OUT [--manifest MANIFEST --manifest-out MANIFEST_OUT]
   sdrf_provenance.py stamp-check BEFORE AFTER
   sdrf_provenance.py stamp PXD --before BEFORE --sdrf SDRF --manifest MANIFEST --version VERSION
 
@@ -19,7 +22,8 @@ step that produced the reviewed SDRF, then the review entry. STEP is how the SDR
             SDRF (agent sdrf-annotate, producer) with the cells changed from BASELINE. With RECORD (the
             published record of BASELINE) whose last sha256_after is the digest of BASELINE, RECORD is
             continued instead and gets no import entry, so the record starts with the published entries
-            as dataset CI requires (`--base-record`); any other RECORD is set aside with a warning.
+            as dataset CI requires (`--base-record`); any other RECORD is set aside with a warning (the
+            pipeline skips such a PXD before its agents run, so this is only a fallback).
             A refined SDRF that is BASELINE unchanged gets no annotate entry (sdrf-tools refuses an
             entry diffed from its own content).
   revise    RECORD continued: a revise entry with the cells changed from PREVIOUS (the SDRF that the
@@ -30,6 +34,13 @@ step that produced the reviewed SDRF, then the review entry. STEP is how the SDR
             nothing): only the review is appended, and when it is a PASS it addresses those findings
             instead (the same content passed an independent review); after a FAIL they stay open for
             the next revise.
+
+The producer (annotate, refine, revise) and reviewer entries name the model and thinking effort of the
+agent stage that ran them (`--producer-model`, `--producer-effort`, `--reviewer-model`, `--reviewer-effort`;
+no effort when the stage runs at the runtime's default): for a revise, those of its round.
+After the review entry, the verdict it records (PASS or FAIL) is written to recorded_verdict.txt, so the
+pipeline routes and summarises the review as the record has it. When sdrf-tools refused the report, its
+reason (one line) is written to recorded_refusal.txt, so the revise agent is told why the PASS counts as a FAIL.
 
 The review entry takes the verdict, independence and findings from the report (`--review-report`). A
 report in a markdown code fence (which readReview accepts) is unwrapped into review_report.json and passed
@@ -42,6 +53,18 @@ findings as the pipeline read them (a missing severity, category or location is 
 reason and the report's own verdict. `provenance check --require-review` then fails unless a later review
 passes. Exits 1 and writes no record when an entry cannot be written, or for `revise` without a RECORD;
 the process logs a warning and carries on.
+
+`supported` says whether the sdrf-tools on PATH has the `provenance` command: exit 0 when
+`sdrf-tools provenance --help` works, 3 when sdrf-tools does not know the command (an image that predates
+it), and 1 when the command is there but fails, or sdrf-tools does not run at all: a broken verifier is
+not an older one.
+
+`line-endings` copies IN to OUT with every CRLF and every lone CR turned into LF. The sdrf-tools of
+bigbio/sdrf-skills reads an SDRF with only CRLF folded, so an SDRF whose rows end in a lone CR cannot be
+diffed (`--diff-from`) by `provenance append`; the pipeline turns such an SDRF into LF once, before its first
+review, so that every digest in the record is of the LF content. A missing final newline stays missing.
+With --manifest, an evidence manifest whose artifact_sha256 is the digest of IN (as sdrf-tools gives it: only
+CRLF folded) is written to MANIFEST_OUT bound to OUT instead; a manifest bound to anything else is not written.
 
 `stamp-check` compares the SDRF before and after bin/sdrf_stamp.py. It prints the changed columns and the
 number of changed cells as JSON ({"columns": [...], "cells_changed": n}) and exits 1 when the stamp changed
@@ -68,6 +91,8 @@ from pathlib import Path
 PIPELINE = "sdrf-agentic-annotator"
 PRODUCER = "sdrf-annotate"
 REVIEWER = "sdrf-adversarial-review"
+VERDICT_FILE = "recorded_verdict.txt"
+REFUSAL_FILE = "recorded_refusal.txt"
 STAMP_COLUMNS = {"source name", "comment[sdrf annotation tool]"}
 
 
@@ -75,11 +100,62 @@ class ProvenanceError(Exception):
     """An entry could not be written."""
 
 
+# --- supported ------------------------------------------------------------------------------------
+
+
+def supported():
+    """0: sdrf-tools has the provenance command; 3: it does not know it; 1: it is there but fails."""
+    try:
+        done = subprocess.run(["sdrf-tools", "provenance", "--help"], capture_output=True, text=True)
+    except OSError as e:
+        print(f"ERROR: sdrf-tools does not run: {e}", file=sys.stderr)
+        return 1
+    if done.returncode == 0:
+        return 0
+    message = (done.stderr or done.stdout).strip()
+    if "invalid choice: 'provenance'" in message:
+        print("sdrf-tools has no provenance command (an image before bigbio/sdrf-skills#244)", file=sys.stderr)
+        return 3
+    print(f"ERROR: `sdrf-tools provenance --help` failed (exit status {done.returncode}):\n{message}", file=sys.stderr)
+    return 1
+
+
+# --- line-endings ---------------------------------------------------------------------------------
+
+
+def lf_line_endings(src, dst):
+    """Copy SRC to DST with CRLF and lone CR as LF. Returns whether anything changed."""
+    raw = Path(src).read_bytes()
+    lf = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    Path(dst).write_bytes(lf)
+    return lf != raw
+
+
+def rebind_manifest(manifest, manifest_out, src, dst):
+    """Write MANIFEST to MANIFEST_OUT with artifact_sha256 moved from the digest of SRC to that of DST (its LF copy),
+    when it is bound to SRC and the digests differ (an sdrf-tools that folds only CRLF). Only the digest's characters
+    change. A manifest bound to anything else is not written: it stays as it was. Returns whether it was written."""
+    old, new = digest(src), digest(dst)
+    raw = Path(manifest).read_bytes()
+    try:
+        body = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if old == new or not isinstance(body, dict) or body.get("artifact_sha256") != old:
+        return False
+    out = re.sub(rb'("artifact_sha256"\s*:\s*")' + old.encode() + rb'(")', rb"\g<1>" + new.encode() + rb"\g<2>", raw)
+    if json.loads(out.decode("utf-8-sig")) != {**body, "artifact_sha256": new}:
+        out = (json.dumps({**body, "artifact_sha256": new}, indent=2) + "\n").encode()
+    Path(manifest_out).write_bytes(out)
+    return True
+
+
 # --- stamp-check ----------------------------------------------------------------------------------
 
 
 def read_table(path):
-    text = Path(path).read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+    # Any line ending (CRLF, or CR alone) is a row break, as in bin/sdrf_stamp.py
+    text = Path(path).read_bytes().decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     return [row for row in csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE) if row]
 
 
@@ -194,6 +270,18 @@ def open_findings(record_path, version):
     return sorted(result, key=lambda a: tuple(map(int, a.split(":"))))
 
 
+def effort(value):
+    """The --effort arguments of an actor: none when the stage runs at the runtime's default effort."""
+    return ["--effort", value] if value else []
+
+
+def recorded_verdict(record_path):
+    """The verdict of the last entry of a record when it is a review, else None."""
+    entries = json.loads(Path(record_path).read_text(encoding="utf-8-sig")).get("entries") or []
+    last = entries[-1] if entries and isinstance(entries[-1], dict) else {}
+    return (last.get("review") or {}).get("verdict") if last.get("step") == "review" else None
+
+
 def last_digest(record_path):
     """The sha256_after of the last entry of a record, or None."""
     entries = json.loads(Path(record_path).read_text(encoding="utf-8-sig")).get("entries") or []
@@ -245,6 +333,7 @@ def append_review(args, record, actor, unchanged=False):
     findings_file.write_text(json.dumps(report_findings(report), indent=2) + "\n", encoding="utf-8")
     note = (f"recorded as FAIL: sdrf-tools refused the review report ({reason}), so it is not a valid review of "
             f"this content; the report's own verdict: {verdict or 'unreadable'}")
+    Path(REFUSAL_FILE).write_text(" ".join(reason.split())[:500] + "\n", encoding="utf-8")
     print(f"WARNING: {args.pxd}: review {note}", file=sys.stderr)
     append(
         args.sdrf, record, "--step", "review", *actor, "--verdict", "FAIL", *(["--independent"] if independent else []),
@@ -263,9 +352,9 @@ def continues(record, baseline):
 
 def review(args):
     record = Path(f"{args.pxd}.provenance.json")
-    producer = ["--actor-kind", "agent", "--actor-name", PRODUCER, "--role", "producer", "--model", args.producer_model, "--version", args.version]
+    producer = ["--actor-kind", "agent", "--actor-name", PRODUCER, "--role", "producer", "--model", args.producer_model, *effort(args.producer_effort), "--version", args.version]
     pipeline = ["--actor-kind", "pipeline", "--actor-name", PIPELINE, "--role", "maintainer", "--version", args.version]
-    reviewer = ["--actor-kind", "agent", "--actor-name", REVIEWER, "--role", "reviewer", "--model", args.reviewer_model, "--version", args.version]
+    reviewer = ["--actor-kind", "agent", "--actor-name", REVIEWER, "--role", "reviewer", "--model", args.reviewer_model, *effort(args.reviewer_effort), "--version", args.version]
     step = args.step
     unchanged = False
     # Read the earlier record before writing ours: it can be staged under the same name, as a link
@@ -308,6 +397,9 @@ def review(args):
     elif step == "import":
         append(args.sdrf, record, "--step", "import", *pipeline, "--evidence", args.manifest, "--note", "existing SDRF reviewed by the pipeline as it is (--review_existing)")
     append_review(args, record, reviewer, unchanged)
+    verdict = recorded_verdict(record)
+    if verdict:
+        Path(VERDICT_FILE).write_text(verdict + "\n", encoding="utf-8")
 
 
 def stamp(args):
@@ -337,8 +429,16 @@ def main(argv=None):
     r.add_argument("--previous")
     r.add_argument("--baseline")
     r.add_argument("--producer-model", required=True)
+    r.add_argument("--producer-effort")
     r.add_argument("--reviewer-model", required=True)
+    r.add_argument("--reviewer-effort")
     r.add_argument("--version", required=True)
+    sub.add_parser("supported")
+    e = sub.add_parser("line-endings")
+    e.add_argument("src")
+    e.add_argument("dst")
+    e.add_argument("--manifest")
+    e.add_argument("--manifest-out")
     s = sub.add_parser("stamp-check")
     s.add_argument("before")
     s.add_argument("after")
@@ -350,6 +450,14 @@ def main(argv=None):
     t.add_argument("--version", required=True)
     args = parser.parse_args(argv)
 
+    if args.command == "supported":
+        return supported()
+    if args.command == "line-endings":
+        if lf_line_endings(args.src, args.dst):
+            print(f"{args.src}: CR line endings turned into LF")
+        if args.manifest and args.manifest_out and rebind_manifest(args.manifest, args.manifest_out, args.src, args.dst):
+            print(f"{args.manifest}: artifact_sha256 moved to the LF copy")
+        return 0
     if args.command == "stamp-check":
         changes, problems = stamp_changes(args.before, args.after)
         if problems:
@@ -366,10 +474,14 @@ def main(argv=None):
         return 0
     if args.step == "revise" and not args.previous:
         parser.error("--step revise needs --previous")
+    Path(VERDICT_FILE).unlink(missing_ok=True)
+    Path(REFUSAL_FILE).unlink(missing_ok=True)
     try:
         review(args)
     except ProvenanceError as e:
         Path(f"{args.pxd}.provenance.json").unlink(missing_ok=True)
+        Path(VERDICT_FILE).unlink(missing_ok=True)
+        Path(REFUSAL_FILE).unlink(missing_ok=True)
         print(f"WARNING: no provenance record for {args.pxd}: {e}", file=sys.stderr)
         return 1
     return 0

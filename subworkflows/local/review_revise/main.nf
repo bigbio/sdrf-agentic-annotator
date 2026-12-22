@@ -6,7 +6,11 @@ Nextflow cannot call a process in a loop, so the rounds are unrolled up to the s
 maximum of 2. A FAIL after the last round is a content outcome: it stays the final review.
 After each review, SDRF_PROVENANCE writes the SDRF's provenance record: the first one starts it with
 the input's `origin` (annotate, import or refine), each revise round continues the record of the
-review before it. The review records carry it as `provenance` (null when no record was written).
+review before it. The review records carry it as `provenance` (null when no record was written), and
+the verdict that it records for the review as `verdict` (empty without a record). The routing, the
+regression guard and the summary read a review with that verdict (verdictOf): a PASS report that
+sdrf-tools refused is a FAIL in the record, so it gets a revise round like any other FAIL instead of
+reaching the stamp step, whose provenance check would fail it.
 ----------------------------------------------------------------------------------------
  */
 
@@ -14,7 +18,7 @@ include { SCORE_SDRF } from '../score_sdrf'
 include { SDRF_PROVENANCE } from '../../../modules/local/sdrf_provenance'
 include { REVISE_SDRF as REVISE_ROUND_1 } from '../revise_sdrf'
 include { REVISE_SDRF as REVISE_ROUND_2 } from '../revise_sdrf'
-include { readReview ; escalationTrigger ; chooseNonRegressing ; isTrue } from '../utils_sdrf_agent'
+include { escalationTrigger ; chooseNonRegressing ; isTrue ; recordedVerdict ; refusalOf ; refusedTrigger ; stageModel ; stageEffort ; verdictOf } from '../utils_sdrf_agent'
 
 workflow REVIEW_REVISE {
     take:
@@ -25,7 +29,7 @@ workflow REVIEW_REVISE {
     SCORE_SDRF(ch_sdrf)
     // The record starts with how the SDRF came about (an existing SDRF can bring its record along)
     ch_provenance = SDRF_PROVENANCE(
-        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_sdrf.map { r -> record(pxd: r.pxd, step: r.origin, provenance: r.provenance, previous: null, baseline: r.baseline, model: null) }, by: 'pxd')
+        SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_sdrf.map { r -> record(pxd: r.pxd, step: r.origin, provenance: r.provenance, previous: null, baseline: r.baseline, producer_model: stageModel('annotate'), producer_effort: stageEffort('annotate'), reviewer_model: stageModel('review'), reviewer_effort: stageEffort('review')) }, by: 'pxd')
     )
     ch_reviewed = SCORE_SDRF.out.review.join(ch_provenance, by: 'pxd')
     ch_evidence = ch_sdrf.map { r -> record(pxd: r.pxd, evidence: r.evidence) }
@@ -40,7 +44,7 @@ workflow REVIEW_REVISE {
     ch_last_review = ch_reviewed
     if (max_rounds >= 1) {
         ch_routed_1 = ch_reviewed.map { r ->
-            def trig = escalationTrigger(r.review, r.manifest, conf_thresh, check_unc)
+            def trig = escalationTrigger(r.review, r.manifest, conf_thresh, check_unc, recordedVerdict(r))
             record(
                 pxd: r.pxd,
                 sdrf: r.sdrf,
@@ -48,20 +52,22 @@ workflow REVIEW_REVISE {
                 coverage: r.coverage,
                 review: r.review,
                 provenance: r.provenance,
+                verdict: r.verdict,
+                refusal: refusalOf(r),
                 escalate: trig.escalate,
                 trigger_reason: trig.reason,
             )
         }
         ch_direct_pass = ch_routed_1
             .filter { r -> !r.escalate }
-            .map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance) }
+            .map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance, verdict: r.verdict, refusal: r.refusal) }
 
         ch_failed_1 = ch_routed_1
             .filter { r -> r.escalate }
-            .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason) }
+            .map { r -> record(pxd: r.pxd, review: r.review, trigger_reason: r.trigger_reason == 'review_refused' ? refusedTrigger(r.refusal) : r.trigger_reason) }
             .join(ch_sdrf.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, samples: r.samples, technical: r.technical, evidence: r.evidence) }, by: 'pxd')
             .join(SCORE_SDRF.out.checks, by: 'pxd')
-        REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance, model: reviseModel(1)) })
+        REVISE_ROUND_1(ch_failed_1, ch_reviewed.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, 'revise')
         ch_review_1 = REVISE_ROUND_1.out.review
         ch_revised = ch_revised.mix(REVISE_ROUND_1.out.revised.map { r -> revisedOutputs(r, 'revised') })
 
@@ -69,7 +75,7 @@ workflow REVIEW_REVISE {
         // and Round 1 failed review, was skipped, or regressed coverage/confidence/spec, fall back to Stage 1.
         ch_guarded_1_meta = ch_routed_1
             .filter { r -> r.escalate }
-            .map { r -> tuple(r.pxd, record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance)) }
+            .map { r -> tuple(r.pxd, record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, coverage: r.coverage, review: r.review, provenance: r.provenance, verdict: r.verdict, refusal: r.refusal)) }
             .join(ch_review_1.map { r -> tuple(r.pxd, r) }, remainder: true)
             .filter { _pxd, prev, _rev1 -> prev }
             .map { _pxd, prev, rev1 -> chooseNonRegressing(prev, rev1, 'revised', 'fallback_initial', cov_min) }
@@ -94,8 +100,8 @@ workflow REVIEW_REVISE {
                 .join(ch_guarded_1_meta.map { g -> tuple(g.chosen.pxd, g.stage) })
                 .map { _pxd, c0, c1, st -> (st == 'revised' && c1 != null) ? c1 : c0 }
             ch_failed_2 = ch_guarded_1
-                .filter { r -> readReview(r.review).verdict != 'PASS' }
-                .map { r -> tuple(r.pxd, record(pxd: r.pxd, review: r.review, trigger_reason: 'fail_round_2')) }
+                .filter { r -> verdictOf(r).verdict != 'PASS' }
+                .map { r -> tuple(r.pxd, record(pxd: r.pxd, review: r.review, trigger_reason: verdictOf(r).refused ? refusedTrigger(refusalOf(r)) : 'fail_round_2')) }
                 .join(ch_r1_base)
                 .map { _pxd, revRec, baseRec ->
                     record(
@@ -111,12 +117,12 @@ workflow REVIEW_REVISE {
                 .join(ch_evidence, by: 'pxd')
                 .join(ch_checks_2, by: 'pxd')
             // Round 2 revises the SDRF of the stage the guard chose (revised, or initial on fallback): continue that stage's record
-            REVISE_ROUND_2(ch_failed_2, ch_guarded_1.map { r -> record(pxd: r.pxd, provenance: r.provenance, model: reviseModel(2)) })
+            REVISE_ROUND_2(ch_failed_2, ch_guarded_1.map { r -> record(pxd: r.pxd, provenance: r.provenance) }, 'revise_2')
             ch_review_2 = REVISE_ROUND_2.out.review
             ch_revised = ch_revised.mix(REVISE_ROUND_2.out.revised.map { r -> revisedOutputs(r, 'revised_2') })
 
             ch_guarded_2 = ch_guarded_1_meta
-                .filter { g -> readReview(g.chosen.review).verdict != 'PASS' }
+                .filter { g -> verdictOf(g.chosen).verdict != 'PASS' }
                 .map { g -> tuple(g.chosen.pxd, g) }
                 .join(ch_review_2.map { r -> tuple(r.pxd, r) }, remainder: true)
                 .filter { _pxd, g1, _rev2 -> g1 != null }
@@ -127,33 +133,26 @@ workflow REVIEW_REVISE {
                 .filter { chosen -> chosen != null }
 
             ch_last_review = ch_direct_pass
-                .mix(ch_guarded_1.filter { r -> readReview(r.review).verdict == 'PASS' })
+                .mix(ch_guarded_1.filter { r -> verdictOf(r).verdict == 'PASS' })
                 .mix(ch_guarded_2)
         }
     }
 
     ch_revised_review = ch_review_1
-        .map { r -> record(pxd: r.pxd, review: r.review, coverage: r.coverage, provenance: r.provenance, dir: 'revised') }
-        .mix(ch_review_2.map { r -> record(pxd: r.pxd, review: r.review, coverage: r.coverage, provenance: r.provenance, dir: 'revised_2') })
+        .map { r -> record(pxd: r.pxd, review: r.review, coverage: r.coverage, provenance: r.provenance, verdict: r.verdict, dir: 'revised') }
+        .mix(ch_review_2.map { r -> record(pxd: r.pxd, review: r.review, coverage: r.coverage, provenance: r.provenance, verdict: r.verdict, dir: 'revised_2') })
 
     emit:
-    reviewed = ch_reviewed // records: pxd, sdrf, manifest, coverage, review, provenance of the first review
+    reviewed = ch_reviewed // records: pxd, sdrf, manifest, coverage, review, provenance, verdict of the first review
     coverage = SCORE_SDRF.out.coverage // records: pxd, coverage of the first review
-    review_1 = ch_review_1 // records: pxd, sdrf, manifest, coverage, review, provenance after revise round 1
-    review_2 = ch_review_2 // records: pxd, sdrf, manifest, coverage, review, provenance after revise round 2
+    review_1 = ch_review_1 // records: pxd, sdrf, manifest, coverage, review, provenance, verdict after revise round 1
+    review_2 = ch_review_2 // records: pxd, sdrf, manifest, coverage, review, provenance, verdict after revise round 2
     revised = ch_revised // records: SDRF_REVISE output of each round, with its publish dir
     revised_review = ch_revised_review // records: pxd, review, coverage, provenance of each round, with its publish dir
-    last_review = ch_last_review // records: pxd, sdrf, manifest, coverage, review, provenance of the last review
+    last_review = ch_last_review // records: pxd, sdrf, manifest, coverage, review, provenance, verdict of the last review
 }
 
 // The files of one revise round to publish in <pxd>/<dir>/
 def revisedOutputs(r, dir) {
     return record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, validation: r.validation, report: r.report, samples: r.samples, technical: r.technical, dir: dir)
-}
-
-// The model SDRF_REVISE runs on in a revise round, for the producer entry of the provenance record. Keep it in
-// step with the SDRF_REVISE and REVISE_ROUND_2 model settings in conf/base.config.
-def reviseModel(round) {
-    def first = params.escalate_model ?: (params.annotate_model ?: params.model)
-    return round == 2 ? (params.escalate_2_model ?: first) : first
 }

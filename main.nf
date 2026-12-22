@@ -88,13 +88,15 @@ output {
     escalation_summary {
         path '.'
     }
-    // the chosen SDRF (refined or existing) with its evidence manifest, review and coverage report
+    // the chosen SDRF (refined or existing) with its evidence manifest, review and coverage report, and the published
+    // provenance record of a kept existing SDRF that has one
     refine_decision {
         path { r ->
             r.sdrf >> "${r.pxd}/${r.pxd}.sdrf.tsv"
             r.manifest >> "${r.pxd}/${r.pxd}.evidence.json"
             r.review >> "${r.pxd}/${r.pxd}.review.json"
             r.coverage >> "${r.pxd}/${r.pxd}.coverage.json"
+            r.provenance >> "${r.pxd}/${r.pxd}.provenance.json"
         }
     }
     refine_verdict {

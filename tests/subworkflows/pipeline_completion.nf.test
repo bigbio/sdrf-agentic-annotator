@@ -150,4 +150,31 @@ nextflow_workflow {
             assert workflow.success
         }
     }
+
+    test("a PXD that refine mode skipped stops the run with --exit_on_review_fail and is not a failed review") {
+
+        when {
+            params {
+                exit_on_review_fail = true
+            }
+            workflow {
+                """
+                def tsv = file("${outputDir}/refine_summary.tsv")
+                tsv.text = 'pxd\\tchosen\\tfinal_verdict\\tfinal_output\\nPXD000001\\tskipped\\tSKIPPED\\tskipped\\nPXD000002\\trefined\\tPASS\\tstamped\\n'
+                input[0] = channel.of(tsv)
+                """
+            }
+        }
+
+        then {
+            // Warnings reach nf-test's stdout only with some log formats (not on GitHub Actions): read the run's log
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assertAll(
+                { assert workflow.failed },
+                { assert workflow.errorMessage.contains('no final output: PXD000001.') },
+                { assert log.contains('Refine mode skipped 1 PXD(s) before any agent ran: PXD000001') },
+                { assert !log.contains('Final review did not pass') }
+            )
+        }
+    }
 }

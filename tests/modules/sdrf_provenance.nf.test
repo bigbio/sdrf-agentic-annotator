@@ -5,49 +5,89 @@ nextflow_process {
     process "SDRF_PROVENANCE"
     tag "container"  // runs sdrf-tools in the process: needs the runner container (-profile docker), not in the unit job
 
-    // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the task writes no record and
-    // succeeds. With an image that has it, the record holds the annotate entry and the review entry.
+    // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the task writes no record and
+    // succeeds. Any other image must have it: the record holds the annotate entry and the review entry.
     test("an annotated SDRF gets an annotate and a review entry, or no record without the provenance command") {
 
         when {
-            params {
-                model = 'test/model-a'
-                review_model = 'test/model-b'
-            }
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, model: null)
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: 'high', reviewer_model: 'test/model-b', reviewer_effort: 'low')
                 """
             }
         }
 
         then {
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def out = process.out[0][0]
             assert process.success
-            if (out.provenance != null) {
+            if (oldPin) {
+                assert out.provenance == null
+                assert !out.verdict && !out.refusal
+            }
+            else {
                 def entries = path(out.provenance.toString()).json.entries
                 assertAll(
                     { assert entries*.step == ['annotate', 'review'] },
-                    { assert entries[0].actor.model == 'test/model-a' && entries[0].actor.role == 'producer' },
-                    { assert entries[1].actor.model == 'test/model-b' && entries[1].review.verdict == 'PASS' },
+                    { assert entries[0].actor.model == 'test/model-a' && entries[0].actor.effort == 'high' && entries[0].actor.role == 'producer' },
+                    { assert entries[1].actor.model == 'test/model-b' && entries[1].actor.effort == 'low' && entries[1].review.verdict == 'PASS' },
+                    { assert out.verdict == 'PASS' },
+                    { assert !out.refusal },
                 )
             }
         }
     }
 
-    // A revise round can run on an escalation model: the caller passes that model, and the producer entry names it.
+    // A PASS report of another digest is refused by sdrf-tools and recorded as a FAIL: the task emits that verdict,
+    // so the pipeline routes the review as a FAIL (a revise round) instead of sending it to the stamp step.
+    test("a PASS report that sdrf-tools refuses is emitted as the FAIL that the record holds") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review_other_digest.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-a', producer_effort: null, reviewer_model: 'test/model-b', reviewer_effort: null)
+                """
+            }
+        }
+
+        then {
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            def out = process.out[0][0]
+            assert process.success
+            if (oldPin) {
+                assert out.provenance == null
+            }
+            else {
+                def entries = path(out.provenance.toString()).json.entries
+                assertAll(
+                    { assert entries[1].review.verdict == 'FAIL' },
+                    { assert !entries[0].actor.containsKey('effort') },
+                    { assert out.verdict == 'FAIL' },
+                    // the revise agent is told why the report was refused
+                    { assert out.refusal.contains('artifact_sha256') },
+                )
+            }
+        }
+    }
+
+    // A revise round can run on an escalation model: the caller passes that model (stageModel of the round's stage),
+    // and the producer entry names it, not --annotate_model or --model.
     test("the model given with the record is the producer model") {
 
         when {
             params {
                 model = 'test/model-a'
+                annotate_model = 'test/model-annotate'
                 review_model = 'test/model-b'
             }
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, model: 'test/model-escalate')
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-escalate', producer_effort: null, reviewer_model: 'test/model-b', reviewer_effort: null)
                 """
             }
         }

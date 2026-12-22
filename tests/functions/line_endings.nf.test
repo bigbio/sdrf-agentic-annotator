@@ -1,0 +1,62 @@
+nextflow_function {
+
+    name "Lone CR line endings and the sdrf-tools digest of an SDRF"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    tag "unit"
+
+    test("a lone CR is found; LF and CRLF files have none") {
+        function "hasLoneCr"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/in")
+                dir.mkdirs()
+                dir.resolve('cr.tsv').text = 'a\\tb\\rc\\td\\r'
+                dir.resolve('mixed.tsv').text = 'a\\tb\\r\\nc\\td\\re\\tf\\r\\n'
+                input[0] = dir.resolve('cr.tsv')
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == true
+        }
+    }
+
+    test("a CRLF file has no lone CR") {
+        function "hasLoneCr"
+        when {
+            function {
+                """
+                def f = file("${outputDir}/in/crlf.tsv")
+                f.parent.mkdirs()
+                f.text = 'a\\tb\\r\\nc\\td\\r\\n'
+                input[0] = f
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+        }
+    }
+
+    test("the digest folds CRLF to LF, as sdrf-tools does") {
+        function "sdrfDigest"
+        when {
+            function {
+                """
+                def f = file("${outputDir}/in/PXD060757.sdrf.tsv")
+                f.parent.mkdirs()
+                f.text = file("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv").text.replace('\\n', '\\r\\n')
+                input[0] = f
+                """
+            }
+        }
+        then {
+            assert function.success
+            // sha256 of tests/data/stamp/PXD060757.sdrf.tsv (LF)
+            assert function.result == '2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5'
+        }
+    }
+}

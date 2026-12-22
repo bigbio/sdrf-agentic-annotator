@@ -1,0 +1,88 @@
+nextflow_function {
+
+    name "The SDRF of a PXD in the listing of bigbio/sdrf-annotated-datasets"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "datasetsSdrf"
+    tag "unit"
+
+    // tests/data/datasets_tree/sdrfs.tsv is a listing as SDRF_DATASETS_TREE writes it. A PXD it cannot resolve to one
+    // SDRF gets a problem, and refine mode skips it instead of stopping the run.
+    test("the SDRF named after the PXD, in any letter case") {
+        when {
+            function {
+                """
+                input[0] = 'pxd000002'
+                input[1] = file("${projectDir}/tests/data/datasets_tree/sdrfs.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [sdrf: 'datasets/PXD000002/PXD000002.sdrf.tsv', problem: null]
+        }
+    }
+
+    test("the only SDRF of the PXD") {
+        when {
+            function {
+                """
+                input[0] = 'PXD000004'
+                input[1] = file("${projectDir}/tests/data/datasets_tree/sdrfs.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == [sdrf: 'datasets/PXD000004/PXD000004-only.sdrf.tsv', problem: null]
+        }
+    }
+
+    test("several SDRFs and none named after the PXD") {
+        when {
+            function {
+                """
+                input[0] = 'PXD000001'
+                input[1] = file("${projectDir}/tests/data/datasets_tree/sdrfs.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.sdrf == null
+            assert function.result.problem.contains('has 2 SDRFs for PXD000001 and none is PXD000001.sdrf.tsv')
+            assert function.result.problem.contains('datasets/PXD000001/PXD000001-b.sdrf.tsv')
+        }
+    }
+
+    test("no SDRF for the PXD") {
+        when {
+            function {
+                """
+                input[0] = 'PXD000003'
+                input[1] = file("${projectDir}/tests/data/datasets_tree/sdrfs.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.sdrf == null
+            assert function.result.problem.startsWith('bigbio/sdrf-annotated-datasets has no SDRF for PXD000003.')
+        }
+    }
+
+    test("a listed path that the fetch script cannot take") {
+        when {
+            function {
+                """
+                input[0] = 'PXD000005'
+                input[1] = file("${projectDir}/tests/data/datasets_tree/sdrfs.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.sdrf == null
+            assert function.result.problem.contains('has no SDRF for PXD000005')
+        }
+    }
+}

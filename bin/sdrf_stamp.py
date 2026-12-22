@@ -10,8 +10,12 @@ it is added after the last `comment[sdrf template]` column.
 With PXD and NAMES.tsv, the samples are renamed to `<PXD>-Sample-<n>`: every distinct `source name` gets
 the next number in the order it first appears, so rows of one sample (fractions, replicate runs, labels)
 keep one name. NAMES.tsv lists the original name of each sample next to its new name. Nothing else in the
-file changes: cells are read and written as raw TSV fields, so quotes in a cell are kept as they are.
+file changes: cells are read and written as raw TSV fields, so quotes in a cell are kept as they are. Blank
+lines are dropped (sdrf-tools does not read them as rows), and the file is written with LF line endings.
+A stamp that changes no column and no cell writes the input bytes unchanged instead: it gets no provenance
+entry, so the file must keep the digest of the reviewed content.
 """
+import copy
 import csv
 import io
 import sys
@@ -55,14 +59,22 @@ if __name__ == "__main__":
     src, dst, version = sys.argv[1:4]
     with open(src, newline="") as f:
         text = f.read()
-    rows = list(csv.reader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+    # Any line ending (CRLF, or CR alone) is a row break; the stamped file is written with LF. Blank lines
+    # are dropped, as sdrf_provenance.py stamp-check and sdrf-tools read the table without them.
+    rows = [row for row in csv.reader(io.StringIO(text.replace("\r\n", "\n").replace("\r", "\n")), delimiter="\t", quoting=csv.QUOTE_NONE) if row]
+    reviewed = copy.deepcopy(rows)
     rows = stamp(rows, version)
     pairs = []
     if len(sys.argv) > 5:
         rows, pairs = name_samples(rows, sys.argv[4])
-    with open(dst, "w", newline="") as f:
-        csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE, quotechar=None).writerows(rows)
-    if text and not text.endswith(("\n", "\r")):
+    if rows == reviewed:
+        # No column or cell changed: no stamp entry follows, so blank lines and line endings must not change either
+        with open(src, "rb") as f, open(dst, "wb") as g:
+            g.write(f.read())
+    else:
+        with open(dst, "w", newline="") as f:
+            csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_NONE, quotechar=None).writerows(rows)
+    if rows != reviewed and text and not text.endswith(("\n", "\r")):
         # Keep a missing final newline missing: the provenance digest counts it, and a stamp that
         # only added it would change the file without changing a cell.
         with open(dst, "r+b") as f:

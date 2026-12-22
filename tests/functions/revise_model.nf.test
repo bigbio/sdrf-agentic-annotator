@@ -1,8 +1,10 @@
 nextflow_function {
 
     name "Test the model of each revise round"
-    script "subworkflows/local/review_revise/main.nf"
-    function "reviseModel"
+    // The provenance record names the producer model of a revise round as stageModel('revise') (round 1) or
+    // stageModel('revise_2') (round 2), the model conf/base.config gives SDRF_REVISE in that round.
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "stageModel"
     tag "unit"
 
     test("without escalation models both rounds run on the annotate model") {
@@ -15,7 +17,7 @@ nextflow_function {
             }
             function {
                 """
-                input[0] = 2
+                input[0] = 'revise_2'
                 """
             }
         }
@@ -33,7 +35,7 @@ nextflow_function {
             }
             function {
                 """
-                input[0] = 1
+                input[0] = 'revise'
                 """
             }
         }
@@ -51,7 +53,7 @@ nextflow_function {
             }
             function {
                 """
-                input[0] = 2
+                input[0] = 'revise_2'
                 """
             }
         }

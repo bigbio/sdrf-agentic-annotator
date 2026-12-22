@@ -1,0 +1,115 @@
+nextflow_function {
+
+    name "Whether refine mode can continue the published provenance record of the existing SDRF"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "baseRecordProblem"
+    tag "unit"
+
+    // The check of the stamp step gets --base-record, as the dataset CI does: a refined SDRF whose record does not
+    // continue the published one would fail there after every agent of the PXD has run, so refine mode skips it first.
+    test("no record, or a record that ends with the existing SDRF, is no problem") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = file("\${data}/PXD060757.sdrf.tsv")
+                input[1] = file("\${data}/PXD060757.provenance.json")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("no record") {
+        when {
+            function {
+                """
+                input[0] = file("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv")
+                input[1] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("a record that ends with other content") {
+        when {
+            function {
+                """
+                def f = file("${outputDir}/in/PXD060757.provenance.json")
+                f.parent.mkdirs()
+                f.text = '{"entries": [{"index": 0, "step": "import", "sha256_after": "' + '0' * 64 + '"}]}'
+                input[0] = file("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv")
+                input[1] = f
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains('does not end with it')
+        }
+    }
+
+    test("a record that is not JSON") {
+        when {
+            function {
+                """
+                def f = file("${outputDir}/in/PXD060757.provenance.json")
+                f.parent.mkdirs()
+                f.text = '<html>not found</html>'
+                input[0] = file("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv")
+                input[1] = f
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains('cannot be read as JSON')
+        }
+    }
+
+    test("an existing SDRF with CR line endings and a record") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def f = file("${outputDir}/in/PXD060757.sdrf.tsv")
+                f.parent.mkdirs()
+                f.text = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\n', '\\r')
+                input[0] = f
+                input[1] = file("\${data}/PXD060757.provenance.json")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.contains('CR line endings')
+        }
+    }
+
+    // sdrf-tools reads a record as utf-8-sig, so a byte order mark does not make it unreadable
+    test("a record with a byte order mark that ends with the existing SDRF is no problem") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def f = file("${outputDir}/bom/PXD060757.provenance.json")
+                f.parent.mkdirs()
+                f.text = '\\uFEFF' + file("\${data}/PXD060757.provenance.json").text
+                input[0] = file("\${data}/PXD060757.sdrf.tsv")
+                input[1] = f
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+}

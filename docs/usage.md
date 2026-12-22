@@ -29,10 +29,21 @@ PXD074155,/data/PXD074155.sdrf.tsv
 PXD058436,
 ```
 
-When `ref_sdrf` is empty, `SDRF_FETCH_BASELINE` runs `sdrf-tools curated <PXD>` and downloads
-`<PXD>.sdrf.tsv` from `bigbio/sdrf-annotated-datasets`. If the PXD has only one SDRF with another
-name, it takes that file. The task fails when the PXD has no curated SDRF, or has several and none
-is `<PXD>.sdrf.tsv`. Set `ref_sdrf` to choose the file in these cases. The provenance record published
+When `ref_sdrf` is empty, `SDRF_DATASETS_TREE` resolves the HEAD commit of
+`bigbio/sdrf-annotated-datasets` and lists its SDRFs by the rule of `sdrf-tools curated`, once per
+run (two requests to api.github.com, which allows 60 unauthenticated requests an hour per IP address;
+a failed request is retried after 30, 60 and 90 seconds, then the run stops). With `-resume`, the run
+reuses the commit and listing of the first run; run without `-resume` to refine against a newer commit.
+When the task's environment has `GITHUB_TOKEN`, both requests send it in an `Authorization` header and count
+against the token's rate limit instead. A container does not see the variable unless it is passed in, for
+example with `-c` and a config file that sets `docker.envWhitelist = 'GITHUB_TOKEN'` (or
+`singularity.envWhitelist`, `apptainer.envWhitelist`); the token is not written to the task's files.
+`SDRF_FETCH_BASELINE` then downloads `<PXD>.sdrf.tsv` at that commit from raw.githubusercontent.com.
+If the PXD has only one SDRF with another
+name, it takes that file. A PXD without a curated SDRF, or with several and none named
+`<PXD>.sdrf.tsv`, is skipped with an error before any agent runs (`chosen` `skipped` in
+`refine_summary.tsv`, with the reason in `<PXD>.refine_verdict.json`); the other PXDs carry on.
+Set `ref_sdrf` to choose the file in these cases. The provenance record published
 with the SDRF (`<stem>.provenance.json` in the same folder) is fetched too, or taken from next to
 `ref_sdrf`, so that the refined SDRF's record continues it (see
 [output.md](output.md#provenance-record)).
@@ -57,7 +68,10 @@ How refine mode works:
 3. **Same review for both** — the pipeline runs the deterministic `SDRF_COVERAGE` precheck and the
    independent `SDRF_REVIEW` on the baseline and on the refined SDRF. The pipeline copies the
    baseline into the work directory first: the reviewed copy is never touched by the agent, which
-   works on a separate copy, and a `ref_sdrf` file on disk is never changed.
+   works on a separate copy, and the agents never change a `ref_sdrf` file on disk. Publication
+   does when the `ref_sdrf` lies where the run publishes (`<PXD>/` or `<PXD>/final/` under
+   `--outdir`): the published SDRF replaces it, and a kept baseline with lone-CR line endings is
+   replaced by its LF copy. Keep every `ref_sdrf` out of `--outdir`.
 4. **Acceptance gate** — a refined SDRF is accepted only when all of these hold:
    - the refined review verdict is `PASS`,
    - the refined coverage is measurable and not worse than the baseline's, and
@@ -335,9 +349,10 @@ singularity build sdrf-agentic-annotator.sif docker://ghcr.io/bigbio/sdrf-agenti
 
 and point the profile at it, or add the cached pull into the shared cache directory.
 
-The pinned image (sdrf-skills `sha-91cffce`) has the `sdrf-tools provenance` command, so the pipeline
-writes and checks the provenance record (see [output.md](output.md#provenance-record)). A custom image
-built on an older sdrf-skills bundle skips the provenance steps with a warning.
+The pinned image (sdrf-skills `sha-91cffce`) has the `sdrf-tools provenance` and `manifest-scope`
+commands and the pattern cards. An image built on an older bundle without `sdrf-tools provenance`
+(such as `sha-2425028`) still runs: the pipeline skips its provenance steps with a warning (see
+[output.md](output.md#provenance-record)).
 
 The skills in `modules/local/*/skills/` must have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile. Nextflow cannot load them from bigbio/sdrf-skills yet (see

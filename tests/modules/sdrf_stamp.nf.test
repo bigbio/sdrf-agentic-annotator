@@ -17,7 +17,7 @@ nextflow_process {
                 def src = file("${outputDir}/src")
                 src.mkdirs()
                 ['sdrf.tsv', 'evidence.json', 'provenance.json'].each { ext -> file("${projectDir}/tests/data/stamp/PXD060757.\${ext}").copyTo(src.resolve("PXD060757.\${ext}")) }
-                input[0] = record(pxd: 'PXD060757', sdrf: src.resolve('PXD060757.sdrf.tsv'), manifest: src.resolve('PXD060757.evidence.json'), provenance: src.resolve('PXD060757.provenance.json'))
+                input[0] = record(pxd: 'PXD060757', sdrf: src.resolve('PXD060757.sdrf.tsv'), manifest: src.resolve('PXD060757.evidence.json'), provenance: src.resolve('PXD060757.provenance.json'), base_sdrf: null, base_record: null)
                 """
             }
         }
@@ -36,24 +36,27 @@ nextflow_process {
         }
     }
 
-    // The pinned runner image predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the check is skipped and
-    // says so. With an image that has it, the record gets a stamp entry and `provenance check` passes.
+    // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): the check is skipped and
+    // says so. Any other image must have it: the record gets a stamp entry and `provenance check` passes.
     test("the provenance record gets a stamp entry and passes the check, or the check says it was skipped") {
 
         when {
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"))
+                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"), base_sdrf: null, base_record: null)
                 """
             }
         }
 
         then {
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
             def out = process.out[0][0]
             def check = path(out.check.toString()).text
             assert process.success
-            if (out.provenance == null) {
+            if (oldPin) {
+                assert out.provenance == null
                 assert check.startsWith('Skipped: the sdrf-tools of this image has no provenance command')
             }
             else {
@@ -63,6 +66,83 @@ nextflow_process {
                     { assert entries*.step == ['annotate', 'review', 'stamp'] },
                     { assert entries[2].actor.name == 'sdrf-agentic-annotator' && entries[2].actor.role == 'maintainer' },
                     { assert entries[2].changes.columns == ['source name', 'comment[sdrf annotation tool]'] },
+                )
+            }
+        }
+    }
+
+    // A record that cannot be copied must stop the task before the stamp entry is appended: the staged link has
+    // the record's name, so the append would write into the upstream task's file. (A directory cannot be copied.)
+    // The task is skipped (errorStrategy 'ignore'), so it has no output.
+    test("a provenance record that cannot be copied fails the task") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def src = file("${outputDir}/src/PXD060757.provenance.json")
+                src.mkdirs()
+                input[0] = record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: src, base_sdrf: null, base_record: null)
+                """
+            }
+        }
+
+        then {
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            def stamped = process.out[0]
+            if (oldPin) {
+                // That image, without a provenance command, never reads the record
+                assert stamped && path(stamped[0].check.toString()).text.startsWith('Skipped')
+                assert stamped[0].provenance == null
+            }
+            else {
+                // A failed task's stderr reaches nf-test's stdout only with some log formats (not on GitHub Actions): read .command.err
+                def taskErrors = []
+                new File("${outputDir}/../work").eachFileRecurse(groovy.io.FileType.FILES) { f -> if (f.name == '.command.err') { taskErrors << f.text } }
+                assertAll(
+                    { assert !stamped },
+                    { assert taskErrors.any { err -> err.contains('cannot copy the provenance record') } },
+                    { assert path("${outputDir}/src/PXD060757.provenance.json").list().size() == 0 },
+                )
+            }
+        }
+    }
+
+    // Refine mode: the check gets the published SDRF and its record, like the CI of a dataset pull request. This
+    // record ends with the published SDRF's content, so the check needs the published record and fails without it.
+    test("in refine mode the check compares the record with the published SDRF and record") {
+
+        when {
+            process {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                input[0] = channel.of(
+                    record(pxd: 'PXD060757', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"), base_sdrf: file("\${data}/PXD060757.sdrf.tsv"), base_record: file("\${data}/PXD060757.provenance.json")),
+                    record(pxd: 'PXD060758', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), provenance: file("\${data}/PXD060757.provenance.json"), base_sdrf: file("\${data}/PXD060757.sdrf.tsv"), base_record: null),
+                )
+                """
+            }
+        }
+
+        then {
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            def stamped = process.out[0].collectEntries { r -> [(r.pxd): r] }
+            assert stamped['PXD060757']
+            def check = path(stamped['PXD060757'].check.toString()).text
+            if (oldPin) {
+                assert check.startsWith('Skipped')
+                assert stamped['PXD060758']
+            }
+            else {
+                // A failed task's stderr reaches nf-test's stdout only with some log formats (not on GitHub Actions): read .command.err
+                def taskErrors = []
+                new File("${outputDir}/../work").eachFileRecurse(groovy.io.FileType.FILES) { f -> if (f.name == '.command.err') { taskErrors << f.text } }
+                assertAll(
+                    { assert check.contains(': OK') },
+                    { assert !stamped['PXD060758'] },
+                    { assert taskErrors.any { err -> err.contains('this record continues a published record') } },
                 )
             }
         }
