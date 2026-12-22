@@ -90,3 +90,19 @@ def test_blank_lines_are_dropped_and_do_not_crash_the_stamp(tmp_path):
     subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
     assert dst.read_text() == "source name\tcomment[data file]\tcomment[sdrf annotation tool]\n" \
         "PXD1-Sample-1\ta.raw\tNT=sdrf-agentic-annotator;VV=v1.0.0\nPXD1-Sample-2\tb.raw\tNT=sdrf-agentic-annotator;VV=v1.0.0\n"
+
+
+def test_a_stamp_that_changes_no_cell_keeps_the_input_bytes(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(sdrf_stamp.__file__)
+    # Already stamped, with blank lines and CRLF: no cell changes, so no stamp entry follows and the bytes must stay
+    src = tmp_path / "in.tsv"
+    raw = b"source name\tcomment[sdrf annotation tool]\r\n\r\nPXD1-Sample-1\tNT=sdrf-agentic-annotator;VV=v1.0.0\r\n\n"
+    src.write_bytes(raw)
+    dst = tmp_path / "out.tsv"
+    subprocess.run([sys.executable, str(script), str(src), str(dst), "1.0.0", "PXD1", str(tmp_path / "names.tsv")], check=True)
+    assert dst.read_bytes() == raw
+    assert (tmp_path / "names.tsv").read_text() == "original source name\tsource name\nPXD1-Sample-1\tPXD1-Sample-1\n"
