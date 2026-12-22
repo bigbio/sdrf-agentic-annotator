@@ -57,20 +57,23 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_to_fetch = ch_samplesheet.filter { r -> !r.ref_sdrf }.map { r -> r.pxd }
         ch_tree = SDRF_DATASETS_TREE(ch_to_fetch.first().map { _pxd -> datasets })
         ch_fetched = SDRF_FETCH_BASELINE(ch_to_fetch.combine(ch_tree).map { pxd, t -> record(pxd: pxd, repo: datasets, commit: t.commit, sdrfs: t.sdrfs) })
-        // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null
-        ch_existing = ch_samplesheet
+        // The existing SDRF with its published provenance record (next to ref_sdrf, or fetched with it), or null.
+        // Decided before any agent runs: the stamp step's check (--base-record, as in the dataset CI) would fail a
+        // refined SDRF whose record cannot continue the published one. Such a PXD is skipped: its refine_summary.tsv
+        // row says `skipped` (final_verdict SKIPPED, final_output none) and its refine_verdict.json gives the reason.
+        ch_candidates = ch_samplesheet
             .filter { r -> r.ref_sdrf }
             .map { r -> record(pxd: r.pxd, baseline: r.ref_sdrf, base_record: publishedRecord(r.ref_sdrf)) }
             .mix(ch_fetched.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) })
-            .filter { r ->
-                // Decided before any agent runs: the stamp step's check (--base-record, as in the dataset CI)
-                // would fail a refined SDRF whose record cannot continue the published one
-                def problem = baseRecordProblem(r.baseline, r.base_record)
-                if (problem) {
-                    log.error("--refine: ${r.pxd} skipped: the existing SDRF ${r.baseline.name} has a published provenance record, but ${problem}. A refined SDRF's record must continue the published record. Fix or remove the record next to ref_sdrf (for a dataset of bigbio/sdrf-annotated-datasets, fix it there), or run ${r.pxd} without --refine.")
-                }
-                !problem
+            .map { r -> r + record(problem: baseRecordProblem(r.baseline, r.base_record)) }
+        ch_skipped = ch_candidates
+            .filter { r -> r.problem }
+            .map { r ->
+                def reason = "the existing SDRF ${r.baseline.name} has a published provenance record, but ${r.problem}. A refined SDRF's record must continue the published record. Fix or remove the record next to ref_sdrf (for a dataset of bigbio/sdrf-annotated-datasets, fix it there), or run ${r.pxd} without --refine."
+                log.error("--refine: ${r.pxd} skipped: ${reason}")
+                record(pxd: r.pxd, reason: reason)
             }
+        ch_existing = ch_candidates.filter { r -> !r.problem }.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) }
         // An existing SDRF without a published record starts a new record: one with CR line endings gets LF ones
         // first. One with a record keeps its bytes, as the record's digests are of them.
         ch_lf_baseline = LF_BASELINE(ch_existing.filter { r -> !r.base_record }.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }).sdrf
@@ -97,7 +100,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_baseline = ch_sdrf
             .map { r -> record(pxd: r.pxd, manifest: r.baseline_manifest) }
             .join(ch_frozen.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }, by: 'pxd')
-        REFINE_DECISION(SCORE_BASELINE(ch_baseline).review, REVIEW_REVISE.out.last_review)
+        REFINE_DECISION(SCORE_BASELINE(ch_baseline).review, REVIEW_REVISE.out.last_review, ch_skipped)
         ch_summary = REFINE_DECISION.out.summary
         ch_refine_decision = REFINE_DECISION.out.decision
         ch_refine_verdict = REFINE_DECISION.out.verdict

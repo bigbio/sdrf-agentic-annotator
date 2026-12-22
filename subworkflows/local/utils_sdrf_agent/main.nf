@@ -39,7 +39,8 @@ workflow PIPELINE_COMPLETION {
     summary.subscribe { tsv ->
         def rows = readSummary(tsv)
         def noReview = rows.findAll { r -> r.final_verdict == 'NO_REVIEW' }.collect { r -> r.pxd }
-        def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW']) }.collect { r -> r.pxd }
+        def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW', 'SKIPPED']) }.collect { r -> r.pxd }
+        def skipped = rows.findAll { r -> r.final_verdict == 'SKIPPED' }.collect { r -> r.pxd }
         def lowConf = rows.findAll { r -> r.final_verdict == 'LOW_CONF' }.collect { r -> r.pxd }
         def notStamped = rows.findAll { r -> r.final_output == 'failed' }.collect { r -> r.pxd }
         def unchecked = rows.findAll { r -> r.final_output == 'stamped_unchecked' }.collect { r -> r.pxd }
@@ -51,6 +52,11 @@ workflow PIPELINE_COMPLETION {
         if (noReview) {
             log.warn(
                 "The re-review of the revised SDRF did not finish for ${noReview.size()} PXD(s): ${noReview.join(', ')}. " + "A task failed and was skipped, so the revised files have no verdict. This is an infrastructure failure, not a content outcome."
+            )
+        }
+        if (skipped) {
+            log.warn(
+                "Refine mode skipped ${skipped.size()} PXD(s) before any agent ran: ${skipped.join(', ')}. " + "Their published provenance record cannot be continued; see the reason in <pxd>/<pxd>.refine_verdict.json or the log."
             )
         }
         if (lowConf) {
@@ -70,10 +76,10 @@ workflow PIPELINE_COMPLETION {
                 "No provenance record was written or checked for ${unchecked.size()} PXD(s): ${unchecked.join(', ')}. " + "The runner image's sdrf-tools has no provenance command, so their final/ folder has no ${unchecked.size() == 1 ? 'record' : 'records'}, and a dataset pull request of them needs one."
             )
         }
-        if (isTrue(params.exit_on_review_fail) && (notPass || noReview || notStamped)) {
-            def failed = notPass + noReview + notStamped
+        if (isTrue(params.exit_on_review_fail) && (notPass || noReview || skipped || notStamped)) {
+            def failed = notPass + noReview + skipped + notStamped
             error(
-                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict or no final output: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish, or whose stamp step failed, counts as not passed."
+                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict or no final output: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish, that refine mode skipped, or whose stamp step failed, counts as not passed."
             )
         }
     }

@@ -5,7 +5,9 @@ REFINE_DECISION - accept the refined SDRF only if it scores strictly better than
 On the same review, the refined SDRF must be strictly better (see isBetter). Emits one
 decision record per PXD with the chosen SDRF and its evidence manifest, review and coverage
 report, plus <pxd>.refine_verdict.json files and refine_summary.tsv. A PXD without a refined
-review keeps its baseline.
+review keeps its baseline. A PXD that refine mode skipped before any agent ran (`ch_skipped`) gets no
+decision, but a summary row with chosen `skipped` and final_verdict `SKIPPED`, and a verdict file with
+the reason, so the summary and the completion check see it.
 ----------------------------------------------------------------------------------------
  */
 
@@ -16,6 +18,7 @@ workflow REFINE_DECISION {
     take:
     ch_base_rev // records: pxd, sdrf, manifest, coverage, review (baseline)
     ch_final_rev // records: pxd, sdrf, manifest, coverage, review (latest review of the refined SDRF)
+    ch_skipped // records: pxd, reason (skipped before any agent ran)
 
     main:
     ch_decision = ch_base_rev
@@ -54,7 +57,11 @@ workflow REFINE_DECISION {
         }
 
     // One verdict file per PXD as soon as its decision is made
-    ch_verdict = REFINE_VERDICT(ch_decision.map { d -> record(pxd: d.pxd, json: d.json) })
+    ch_verdict = REFINE_VERDICT(
+        ch_decision.map { d -> record(pxd: d.pxd, json: d.json) }.mix(
+            ch_skipped.map { s -> record(pxd: s.pxd, json: new groovy.json.JsonBuilder([pxd: s.pxd, chosen: 'skipped', reason: s.reason, baseline: null, refined: null]).toPrettyString()) }
+        )
+    )
 
     ch_summary = ch_decision
         .map { d ->
@@ -70,6 +77,7 @@ workflow REFINE_DECISION {
                 d.final_verdict,
             ].join('\t')
         }
+        .mix(ch_skipped.map { s -> [s.pxd, 'n/a', 'n/a', 'skipped', 'n/a', 'n/a', 'n/a', 'n/a', 'SKIPPED'].join('\t') })
         .collectFile(
             name: 'refine_summary.tsv',
             seed: 'pxd\tbaseline_verdict\trefined_verdict\tchosen\tbaseline_coverage\trefined_coverage\tbaseline_confidence\trefined_confidence\tfinal_verdict',
