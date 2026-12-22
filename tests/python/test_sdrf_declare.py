@@ -43,6 +43,9 @@ def test_tool_metadata_becomes_the_annotation_tool_column():
     # Both columns: the legacy one goes
     out = sdrf_declare.declare([["source name", VERSION, "comment[tool metadata]", TOOL], ["a", "v2.0.0", "lesSDRF v0.1.0", "manual curation"]])
     assert out == [["source name", VERSION, TOOL], ["a", "v2.0.0", "manual curation"]]
+    # ... but its value fills a row where the 2.0.0 column says nothing
+    out = sdrf_declare.declare([["source name", VERSION, "comment[tool metadata]", TOOL], ["a", "v2.0.0", "lesSDRF v0.1.0", "not available"], ["b", "v2.0.0", "lesSDRF v0.1.0", ""]])
+    assert out == [["source name", VERSION, TOOL], ["a", "v2.0.0", "lesSDRF v0.1.0"], ["b", "v2.0.0", "lesSDRF v0.1.0"]]
 
 
 def test_a_file_that_needs_no_change_is_copied_byte_for_byte(tmp_path):

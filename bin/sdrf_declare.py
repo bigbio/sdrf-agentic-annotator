@@ -12,7 +12,8 @@ declares. Agents still copy 1.x declarations from a baseline or an older SDRF, s
   v2.0.0, in the form it was written in (`NT=ms-proteomics;VV=v2.0.0`, `ms-proteomics v2.0.0`); every other
   template keeps its version (`human v1.1.0` is current);
 - the lesSDRF column `comment[tool metadata]` becomes `comment[sdrf annotation tool]`, values kept (the stamp
-  writes this pipeline there); a file that has both drops `comment[tool metadata]`.
+  writes this pipeline there); a file that has both drops `comment[tool metadata]`, after moving its value into
+  each row whose `comment[sdrf annotation tool]` is empty, `not available` or `not applicable`.
 
 This runs before the review, not in the stamp: the reviewer then sees the declarations it passes, and the agent's
 provenance entry covers them (sdrf-tools refuses a stamp entry that changes any column but `source name` and
@@ -35,6 +36,7 @@ VERSION = "comment[sdrf version]"
 TEMPLATE = "comment[sdrf template]"
 TOOL = "comment[sdrf annotation tool]"
 LEGACY_TOOL = "comment[tool metadata]"
+EMPTY_TOOL = {"", "not available", "not applicable"}
 SPEC = "v2.0.0"
 CORE_TEMPLATES = {"base", "sample-metadata", "ms-proteomics"}
 MAJOR = re.compile(r"^v?(\d+)\.", re.I)
@@ -69,8 +71,14 @@ def declare(rows):
     if LEGACY_TOOL in names:
         i = names.index(LEGACY_TOOL)
         if TOOL in names:
+            j = names.index(TOOL)
+            for row in body:
+                # Keep a legacy value where the 2.0.0 column says nothing
+                if i < len(row) and j < len(row) and row[j].strip().lower() in EMPTY_TOOL:
+                    row[j] = row[i]
             for row in [header] + body:
-                del row[i]
+                if i < len(row):
+                    del row[i]
             del names[i]
         else:
             header[i] = TOOL
