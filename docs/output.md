@@ -81,8 +81,11 @@ next to files it replaces, with a warning each: a folder that this run publishes
 (`<PXD>/` in refine mode, unless it keeps an existing SDRF with a published record, or when the first review did not run, `final/` without a record, a revise folder whose
 review did not run or wrote no record) loses its `<PXD>.provenance.json`, and a PXD whose `final_output` is
 `failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`. A `final/`
-folder that holds an input of the run (a `ref_sdrf` or `ref_dir` of the samplesheet) is kept, with a warning,
-and so is the `final/` folder of a PXD that refine mode skipped. A file or folder that cannot be deleted is
+folder that holds an input of the run (a `ref_sdrf` or `ref_dir` of the samplesheet, or the published record
+next to a `ref_sdrf`) is kept, with a warning, and so is the `final/` folder of a PXD that refine mode skipped.
+The published record of a `ref_sdrf` is never deleted either: when a refined SDRF is published over a `ref_sdrf`
+in `<PXD>/`, the record next to it is kept, with a warning, and describes the replaced SDRF, not the refined one
+(the refined SDRF's record is in `final/`). Keep a `ref_sdrf` out of `--outdir` to avoid this. A file or folder that cannot be deleted is
 logged as an error, to be removed by hand. Two runs that share an `--outdir`
 at the same time are not supported: a run retires files without knowing which run published them, so it can
 delete what the other run has just published for the same PXD. Give concurrent runs their own `--outdir`.

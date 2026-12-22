@@ -41,6 +41,33 @@ nextflow_function {
         }
     }
 
+    // The published record of a samplesheet ref_sdrf (here <outdir>/<PXD>/<PXD>.provenance.json next to a ref_sdrf in
+    // the output directory, reached through a symbolic link) is the user's input, not an earlier run's output: it is
+    // kept, with a warning, whatever this run publishes next to it
+    test("the record of a ref_sdrf of this run is kept") {
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/real/PXD000006")
+                dir.mkdirs()
+                dir.resolve('PXD000006.sdrf.tsv').text = 'source name\\n'
+                dir.resolve('PXD000006.provenance.json').text = '{"entries": []}'
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/out"), java.nio.file.Paths.get("${outputDir}/real"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000006/PXD000006.provenance.json'
+                input[2] = ['/no/such/file.sdrf.tsv', "${outputDir}/real/PXD000006/PXD000006.sdrf.tsv"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/real/PXD000006/PXD000006.provenance.json").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('belongs to an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
     test("the final/ folder of an earlier run is deleted with its files") {
         function "retireStaleFolder"
         when {

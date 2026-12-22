@@ -47,7 +47,8 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     ch_stamp = channel.empty()
     ch_refine_decision = channel.empty()
     ch_refine_verdict = channel.empty()
-    // The samplesheet's input paths (ref_sdrf, ref_dir): a folder that holds one is never retired
+    // The samplesheet's input paths (ref_sdrf, ref_dir): neither they, a ref_sdrf's published record, nor a folder that
+    // holds one is ever retired
     ch_inputs = channel.value(record(paths: []))
 
     max_rounds = isTrue(params.revise) ? (params.max_revise as Integer) : 0
@@ -190,19 +191,20 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     ch_summary = FINAL_STATUS.out.summary
 
     // An earlier run in the same --outdir can have left a provenance record (or a final/ folder) next to files that
-    // this run replaces. Where this run publishes files without a record, the old record is deleted: in final/ ...
-    ch_final.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/final/${r.pxd}.provenance.json") }
+    // this run replaces. Where this run publishes files without a record, the old record is deleted (never the
+    // published record of a ref_sdrf of this run, which is the user's input): in final/ ...
+    ch_final.filter { r -> !r.provenance }.combine(ch_inputs).subscribe { r, inputs -> retireStaleRecord(workflow.outputDir, "${r.pxd}/final/${r.pxd}.provenance.json", inputs.paths) }
     // ... in <pxd>/ (an annotated SDRF, the refine decision's chosen SDRF, or a review), which gets a record only from
     // the first review, or in refine mode from the published record of a kept existing SDRF: otherwise there is none ...
     unrecorded(
         ch_annotated.map { r -> r.pxd }.mix(ch_refine_decision.map { r -> r.pxd }).mix(ch_reviewed.map { r -> r.pxd }),
         ch_reviewed.filter { r -> r.provenance }.map { r -> r.pxd }.mix(ch_refine_decision.filter { r -> r.provenance }.map { r -> r.pxd }),
-    ).subscribe { pxd -> retireStaleRecord(workflow.outputDir, "${pxd}/${pxd}.provenance.json") }
+    ).combine(ch_inputs).subscribe { pxd, inputs -> retireStaleRecord(workflow.outputDir, "${pxd}/${pxd}.provenance.json", inputs.paths) }
     // ... and in revised/ and revised_2/ (a revised SDRF whose review did not run or wrote no record)
     unrecorded(
         ch_revised.map { r -> "${r.pxd}/${r.dir}" }.mix(ch_revised_review.map { r -> "${r.pxd}/${r.dir}" }),
         ch_revised_review.filter { r -> r.provenance }.map { r -> "${r.pxd}/${r.dir}" },
-    ).subscribe { dir -> retireStaleRecord(workflow.outputDir, "${dir}/${dir.tokenize('/')[0]}.provenance.json") }
+    ).combine(ch_inputs).subscribe { dir, inputs -> retireStaleRecord(workflow.outputDir, "${dir}/${dir.tokenize('/')[0]}.provenance.json", inputs.paths) }
     // A PXD without a final output in this run's summary (failed or none) keeps no final/ folder of an earlier run,
     // unless the folder holds an input of this run. A PXD that refine mode skipped (this run did not look at it) keeps it.
     FINAL_STATUS.out.outcome
