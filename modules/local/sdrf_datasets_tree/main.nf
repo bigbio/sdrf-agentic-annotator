@@ -9,7 +9,9 @@ SDRF of each PXD. It resolves the HEAD commit of the repository and lists its tr
 to api.github.com, whatever the number of PXDs (an unauthenticated client may make 60 an hour). commit.txt holds
 the commit; sdrfs.tsv holds every SDRF under datasets/ with its owner, by the rule of `sdrf-tools curated`: the
 folder for datasets/<PXD>/..., and for a file stored flat in datasets/ the part of its name before the first `.`
-or `-`. SDRF_FETCH_BASELINE downloads from raw.githubusercontent.com at that commit.
+or `-`. SDRF_FETCH_BASELINE downloads from raw.githubusercontent.com at that commit. A failed request is retried
+after 30, 60 and 90 seconds, then the run stops. The task's inputs are only the repository name, so `-resume`
+reuses the commit and listing of the first run: run without `-resume` to see a newer commit of the repository.
 ----------------------------------------------------------------------------------------
  */
 
@@ -34,14 +36,16 @@ process SDRF_DATASETS_TREE {
     script:
     """
     set -uo pipefail
+    # A failed request exits 2, which errorStrategy retries: wait first, longer on each attempt (none after the last)
+    retry_later() { ${task.attempt <= 3 ? "sleep ${30 * task.attempt}; " : ''}exit 2; }
     api=https://api.github.com/repos/${repo}
 
-    rev=\$(curl -fsSL -H 'Accept: application/vnd.github.sha' "\$api/commits/HEAD") || exit 2
+    rev=\$(curl -fsSL -H 'Accept: application/vnd.github.sha' "\$api/commits/HEAD") || retry_later
     echo "\$rev" | grep -qE '^[0-9a-f]{40}\$' || {
         echo "ERROR: cannot resolve the HEAD commit of ${repo}." >&2
-        exit 2
+        retry_later
     }
-    curl -fsSL "\$api/git/trees/\$rev?recursive=1" -o tree.json || exit 2
+    curl -fsSL "\$api/git/trees/\$rev?recursive=1" -o tree.json || retry_later
     jq -e '.truncated | not' tree.json > /dev/null || {
         echo "ERROR: GitHub truncated the file listing of ${repo}. Set ref_sdrf in the samplesheet." >&2
         exit 1

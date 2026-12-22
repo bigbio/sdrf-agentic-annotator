@@ -31,7 +31,9 @@ PXD058436,
 
 When `ref_sdrf` is empty, `SDRF_DATASETS_TREE` resolves the HEAD commit of
 `bigbio/sdrf-annotated-datasets` and lists its SDRFs by the rule of `sdrf-tools curated`, once per
-run (two requests to api.github.com, which allows 60 unauthenticated requests an hour).
+run (two requests to api.github.com, which allows 60 unauthenticated requests an hour per IP address;
+a failed request is retried after 30, 60 and 90 seconds, then the run stops). With `-resume`, the run
+reuses the commit and listing of the first run; run without `-resume` to refine against a newer commit.
 `SDRF_FETCH_BASELINE` then downloads `<PXD>.sdrf.tsv` at that commit from raw.githubusercontent.com.
 If the PXD has only one SDRF with another
 name, it takes that file. A PXD without a curated SDRF, or with several and none named

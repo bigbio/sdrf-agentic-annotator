@@ -44,22 +44,24 @@ process SDRF_FETCH_BASELINE {
     script:
     """
     set -uo pipefail
+    # A failed request exits 2, which errorStrategy retries: wait first, longer on each attempt (none after the last)
+    retry_later() { ${task.attempt <= 3 ? "sleep ${30 * task.attempt}; " : ''}exit 2; }
     rev=\$(cat ${commit})
     raw="https://raw.githubusercontent.com/${repo}/\$rev"
     sdrf='${sdrf}'
 
-    curl -fsSL "\$raw/\$sdrf" -o ${pxd}.baseline.sdrf.tsv || exit 2
+    curl -fsSL "\$raw/\$sdrf" -o ${pxd}.baseline.sdrf.tsv || retry_later
     head -1 ${pxd}.baseline.sdrf.tsv | cut -f1 | tr -d '\\r\\357\\273\\277' | grep -qix 'source name' || {
         echo "ERROR: \$sdrf did not download as an SDRF table." >&2
-        exit 2
+        retry_later
     }
 
     # The published provenance record, if there is one (a 404 is a dataset without a record)
-    code=\$(curl -sSL -o ${pxd}.baseline.provenance.json -w '%{http_code}' "\$raw/\${sdrf%.sdrf.tsv}.provenance.json") || exit 2
+    code=\$(curl -sSL -o ${pxd}.baseline.provenance.json -w '%{http_code}' "\$raw/\${sdrf%.sdrf.tsv}.provenance.json") || retry_later
     case "\$code" in
         200) ;;
         404) rm -f ${pxd}.baseline.provenance.json ;;
-        *) echo "ERROR: downloading the provenance record of \$sdrf returned HTTP \$code." >&2; exit 2 ;;
+        *) echo "ERROR: downloading the provenance record of \$sdrf returned HTTP \$code." >&2; retry_later ;;
     esac
     """
 }
