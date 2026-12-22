@@ -126,3 +126,42 @@ def test_expand_does_not_wait_when_every_archive_lists(tmp_path):
     waits = []
     archive_runs.expand(str(files), opener=lambda url: _reader(z), waits=(1, 2), sleep=waits.append)
     assert waits == []
+
+
+def _clock(step):
+    """A clock that advances `step` seconds per opener call, and the opener that advances it."""
+    now = [0.0]
+
+    def opener_for(reader):
+        def opener(url):
+            now[0] += step
+            if reader is None:
+                raise ConnectionRefusedError("Connection refused")
+            return reader
+        return opener
+    return (lambda: now[0]), opener_for
+
+
+def test_expand_stops_listing_when_the_time_budget_is_used(tmp_path):
+    # a deposit with hundreds of zips at ~20 s per request would otherwise run past the task's time limit
+    z = _zip(tmp_path / "a.zip", ["S1.raw"])
+    files = tmp_path / "files.json"
+    names = ["a.zip", "b.zip", "c.zip"]
+    files.write_text(json.dumps({"files": names, "urls": {n: f"https://example/{n}" for n in names}}))
+    clock, opener_for = _clock(10)
+    archive_runs.expand(str(files), opener=opener_for(_reader(z)), budget=15, clock=clock)
+    d = json.loads(files.read_text())
+    assert d["files"] == ["S1.raw", "S1.raw", "c.zip"]  # a.zip and b.zip both list S1.raw
+    assert d["archives"]["b.zip"]["runs"] == 1
+    assert "time budget of 15 s" in d["archives"]["c.zip"]["error"]
+
+
+def test_expand_starts_no_retry_round_past_the_time_budget(tmp_path):
+    files = tmp_path / "files.json"
+    files.write_text(json.dumps({"files": ["a.zip"], "urls": {"a.zip": "https://example/a.zip"}}))
+    clock, opener_for = _clock(10)
+    waits = []
+    archive_runs.expand(str(files), opener=opener_for(None), waits=(1, 2), sleep=waits.append, budget=5, clock=clock)
+    d = json.loads(files.read_text())
+    assert waits == [] and d["files"] == ["a.zip"]
+    assert "Connection refused" in d["archives"]["a.zip"]["error"]

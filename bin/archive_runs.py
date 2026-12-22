@@ -10,7 +10,8 @@ files.json in place: `files` lists the runs inside each zip instead of the zip (
 as one run each), `deposited_files` keeps the original list and `archives` records each zip's url and run count,
 or the error when it could not be read. Archives that fail are tried again in up to three later rounds (after 1, 3
 and 5 minutes), since the PRIDE FTP server refuses bursts of requests. A deposit without zip files is left
-untouched. Exits 0 in every case.
+untouched. The listing stops after TIME_BUDGET seconds; the archives not listed by then keep the zip. Exits 0 in
+every case.
 """
 import json
 import struct
@@ -107,11 +108,12 @@ def _list(url, opener):
     return len(names), run_members(names)
 
 
-def expand(files_json, opener=http_opener, waits=(), sleep=time.sleep):
+def expand(files_json, opener=http_opener, waits=(), sleep=time.sleep, budget=None, clock=time.monotonic):
     """Rewrite files_json with the runs inside its zips. An archive that cannot be read is tried again in one more
     round per entry of `waits`, after sleeping that many seconds: ftp.pride.ebi.ac.uk refuses connections, or
     answers with a truncated tail, when a deposit has hundreds of zips, and these failures pass within minutes.
-    The rounds stop as soon as every archive is listed."""
+    The rounds stop as soon as every archive is listed. With `budget` (seconds by `clock`), no archive is started
+    and no round is waited for once the budget is used: the archives not listed by then keep the zip itself."""
     with open(files_json) as fh:
         listing = json.load(fh)
     deposited = listing.get("files") or []
@@ -121,13 +123,19 @@ def expand(files_json, opener=http_opener, waits=(), sleep=time.sleep):
     urls = listing.get("urls") or {}
     listed, errors = {}, {}
     pending = list(zips)
+    deadline = None if budget is None else clock() + budget
+    over = f"not listed: the time budget of {budget} s was used up"
     for wait in (None, *waits):
         if wait is not None:
-            if not pending:
+            if not pending or (deadline is not None and clock() + wait >= deadline):
                 break
             sleep(wait)
         failed = []
         for name in pending:
+            if deadline is not None and clock() >= deadline:
+                errors.setdefault(name, over)
+                failed.append(name)
+                continue
             try:
                 listed[name] = _list(urls.get(name), opener)
                 errors.pop(name, None)
@@ -154,11 +162,14 @@ def expand(files_json, opener=http_opener, waits=(), sleep=time.sleep):
 
 # Waits (seconds) before the extra rounds over archives that could not be read, when run as a script.
 RETRY_WAITS = (60, 180, 300)
+# Time (seconds) for the whole listing when run as a script, well inside the 4 h of the prefill task: a deposit
+# with hundreds of zips at ~20 s per request would otherwise use it all.
+TIME_BUDGET = 3600
 
 
 if __name__ == "__main__":
     try:
-        out = expand(sys.argv[1], waits=RETRY_WAITS)
+        out = expand(sys.argv[1], waits=RETRY_WAITS, budget=TIME_BUDGET)
         print(f"{sys.argv[1]}: {len(out.get('files') or [])} run files; archives: {out.get('archives', {})}")
     except Exception as e:
         print(f"archive listing skipped: {type(e).__name__}: {e}")
