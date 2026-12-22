@@ -7,7 +7,7 @@ usage:
                      --producer-model MODEL [--producer-effort EFFORT] --reviewer-model MODEL
                      [--reviewer-effort EFFORT] --version VERSION
   sdrf_provenance.py supported
-  sdrf_provenance.py line-endings IN OUT
+  sdrf_provenance.py line-endings IN OUT [--manifest MANIFEST --manifest-out MANIFEST_OUT]
   sdrf_provenance.py stamp-check BEFORE AFTER
   sdrf_provenance.py stamp PXD --before BEFORE --sdrf SDRF --manifest MANIFEST --version VERSION
 
@@ -63,6 +63,8 @@ not an older one.
 bigbio/sdrf-skills reads an SDRF with only CRLF folded, so an SDRF whose rows end in a lone CR cannot be
 diffed (`--diff-from`) by `provenance append`; the pipeline turns such an SDRF into LF once, before its first
 review, so that every digest in the record is of the LF content. A missing final newline stays missing.
+With --manifest, an evidence manifest whose artifact_sha256 is the digest of IN (as sdrf-tools gives it: only
+CRLF folded) is written to MANIFEST_OUT bound to OUT instead; a manifest bound to anything else is not written.
 
 `stamp-check` compares the SDRF before and after bin/sdrf_stamp.py. It prints the changed columns and the
 number of changed cells as JSON ({"columns": [...], "cells_changed": n}) and exits 1 when the stamp changed
@@ -127,6 +129,25 @@ def lf_line_endings(src, dst):
     lf = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     Path(dst).write_bytes(lf)
     return lf != raw
+
+
+def rebind_manifest(manifest, manifest_out, src, dst):
+    """Write MANIFEST to MANIFEST_OUT with artifact_sha256 moved from the digest of SRC to that of DST (its LF copy),
+    when it is bound to SRC and the digests differ (an sdrf-tools that folds only CRLF). Only the digest's characters
+    change. A manifest bound to anything else is not written: it stays as it was. Returns whether it was written."""
+    old, new = digest(src), digest(dst)
+    raw = Path(manifest).read_bytes()
+    try:
+        body = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if old == new or not isinstance(body, dict) or body.get("artifact_sha256") != old:
+        return False
+    out = re.sub(rb'("artifact_sha256"\s*:\s*")' + old.encode() + rb'(")', rb"\g<1>" + new.encode() + rb"\g<2>", raw)
+    if json.loads(out.decode("utf-8-sig")) != {**body, "artifact_sha256": new}:
+        out = (json.dumps({**body, "artifact_sha256": new}, indent=2) + "\n").encode()
+    Path(manifest_out).write_bytes(out)
+    return True
 
 
 # --- stamp-check ----------------------------------------------------------------------------------
@@ -416,6 +437,8 @@ def main(argv=None):
     e = sub.add_parser("line-endings")
     e.add_argument("src")
     e.add_argument("dst")
+    e.add_argument("--manifest")
+    e.add_argument("--manifest-out")
     s = sub.add_parser("stamp-check")
     s.add_argument("before")
     s.add_argument("after")
@@ -432,6 +455,8 @@ def main(argv=None):
     if args.command == "line-endings":
         if lf_line_endings(args.src, args.dst):
             print(f"{args.src}: CR line endings turned into LF")
+        if args.manifest and args.manifest_out and rebind_manifest(args.manifest, args.manifest_out, args.src, args.dst):
+            print(f"{args.manifest}: artifact_sha256 moved to the LF copy")
         return 0
     if args.command == "stamp-check":
         changes, problems = stamp_changes(args.before, args.after)

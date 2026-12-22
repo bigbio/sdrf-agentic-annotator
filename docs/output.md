@@ -112,7 +112,9 @@ runtime reports: a custom config that sets another model for an agent process is
 first review, such an SDRF (from the annotate, refine or revise agent, the SDRF that review-existing mode reads,
 or the existing SDRF of refine mode when it has no published record) is rewritten with LF line endings under
 the same name (`SDRF_LINE_ENDINGS`). The reviewed and published files and every digest in the record are then
-those of the LF content. Every other SDRF is used as it is.
+those of the LF content. An evidence manifest whose `artifact_sha256` is the digest of the original bytes
+gets a copy bound to the LF content; a manifest bound to anything else is used as it is. Every other SDRF is
+used as it is.
 
 The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
 `sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an image built on an older bundle, such

@@ -673,3 +673,47 @@ def test_a_stamp_that_changes_no_cell_keeps_the_reviewed_bytes_and_passes_the_ch
                            capture_output=True, text=True)
     assert check.returncode == 0 and ": OK" in check.stdout, check.stdout + check.stderr
     assert (stamp / "PXD1.sdrf.tsv").read_bytes() == text.encode()
+
+
+@pytest.mark.parametrize("bound", ["original", "lf", "other"])
+def test_line_endings_moves_a_manifest_bound_to_the_original_to_the_lf_copy(tmp_path, capsys, bound):
+    src = tmp_path / "in" / "PXD1.sdrf.tsv"
+    src.parent.mkdir()
+    src.write_bytes(SDRF.replace("\n", "\r").encode())
+    dst = tmp_path / "PXD1.sdrf.tsv"
+    old = hashlib.sha256(src.read_bytes()).hexdigest()
+    new = hashlib.sha256(SDRF.encode()).hexdigest()
+    sha = {"original": old, "lf": new, "other": "0" * 64}[bound]
+    manifest = write(tmp_path / "in" / "PXD1.evidence.json", '{\n    "artifact_sha256":  "' + sha + '",\n    "claims": []\n}\n')
+    out = tmp_path / "lf" / "PXD1.evidence.json"
+    out.parent.mkdir()
+    assert sdrf_provenance.main(["line-endings", str(src), str(dst), "--manifest", str(manifest), "--manifest-out", str(out)]) == 0
+    assert dst.read_text() == SDRF
+    if bound == "original":
+        # Only the digest's characters change
+        assert out.read_text() == manifest.read_text().replace(old, new)
+    else:
+        assert not out.exists()
+
+
+@pytest.mark.skipif(not has_provenance(), reason="the sdrf-tools on PATH has no provenance command")
+def test_a_manifest_bound_to_a_cr_sdrf_is_moved_to_the_lf_copy_and_passes_the_check(tmp_path, monkeypatch):
+    agent = tmp_path / "annotate" / "PXD1.sdrf.tsv"
+    agent.parent.mkdir()
+    agent.write_bytes(SDRF.replace("\n", "\r").encode())
+    bound = subprocess.run(["sdrf-tools", "digest", str(agent)], capture_output=True, text=True, check=True).stdout.split()[0]
+    manifest = write(tmp_path / "annotate" / "PXD1.evidence.json", json.dumps({**json.loads(MANIFEST), "artifact_sha256": bound}, indent=2))
+    sdrf = tmp_path / "lf" / "PXD1.sdrf.tsv"
+    sdrf.parent.mkdir()
+    moved = tmp_path / "lf_manifest" / "PXD1.evidence.json"
+    moved.parent.mkdir()
+    assert sdrf_provenance.main(["line-endings", str(agent), str(sdrf), "--manifest", str(manifest), "--manifest-out", str(moved)]) == 0
+    # With an sdrf-tools that folds a lone CR too (bigbio/sdrf-skills#247) both digests agree and nothing is moved
+    current = moved if moved.exists() else manifest
+    write(tmp_path / "lf" / "PXD1.review.json", report(sdrf, "PASS"))
+    monkeypatch.chdir(write(tmp_path / "p0" / "x", "").parent)
+    assert sdrf_provenance.main(["review", "PXD1", "--step", "annotate", "--sdrf", str(sdrf), "--manifest", str(current),
+                                 "--review", str(tmp_path / "lf" / "PXD1.review.json"), "--producer-model", "m-a", "--reviewer-model", "m-b", "--version", "1"]) == 0
+    check = subprocess.run(["sdrf-tools", "provenance", "check", str(sdrf), "--record", "PXD1.provenance.json", "--require-review", "--evidence", str(current)],
+                           capture_output=True, text=True)
+    assert check.returncode == 0 and ": OK" in check.stdout, check.stdout + check.stderr

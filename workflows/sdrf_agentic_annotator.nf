@@ -76,7 +76,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_existing = ch_candidates.filter { r -> !r.problem }.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) }
         // An existing SDRF without a published record starts a new record: one with CR line endings gets LF ones
         // first. One with a record keeps its bytes, as the record's digests are of them.
-        ch_lf_baseline = LF_BASELINE(ch_existing.filter { r -> !r.base_record }.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }).sdrf
+        ch_lf_baseline = LF_BASELINE(ch_existing.filter { r -> !r.base_record }.map { r -> record(pxd: r.pxd, sdrf: r.baseline, manifest: null) }).sdrf
         // The baseline that is scored and published, and a separate copy for the refine agent
         ch_frozen = SDRF_FREEZE_BASELINE(
             ch_existing.filter { r -> r.base_record }.map { r -> record(pxd: r.pxd, baseline: r.baseline) }.mix(ch_lf_baseline.map { r -> record(pxd: r.pxd, baseline: r.sdrf) })
