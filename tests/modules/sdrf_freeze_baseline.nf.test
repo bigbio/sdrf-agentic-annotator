@@ -1,0 +1,44 @@
+nextflow_process {
+
+    name "Test process SDRF_FREEZE_BASELINE"
+    script "modules/local/sdrf_freeze_baseline/main.nf"
+    process "SDRF_FREEZE_BASELINE"
+    tag "unit"
+
+    // The stamp step reads the baseline's published record after the run may have retired the record of an earlier
+    // run in --outdir, which can be that very file (ref_sdrf <outdir>/<pxd>/<pxd>.sdrf.tsv): it gets its own copy
+    test("the baseline and its published record are copied, so neither depends on the original files") {
+
+        when {
+            process {
+                """
+                def src = file("${outputDir}/src")
+                src.mkdirs()
+                file("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv").copyTo(src.resolve('PXD060757.sdrf.tsv'))
+                file("${projectDir}/tests/data/stamp/PXD060757.provenance.json").copyTo(src.resolve('PXD060757.provenance.json'))
+                input[0] = channel.of(
+                    record(pxd: 'PXD060757', baseline: src.resolve('PXD060757.sdrf.tsv'), base_record: src.resolve('PXD060757.provenance.json')),
+                    record(pxd: 'PXD000001', baseline: file("${projectDir}/tests/data/baseline.sdrf.tsv"), base_record: null),
+                )
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0].collectEntries { r -> [(r.pxd): r] }
+            // the originals can go away: the copies are regular files in the work directory
+            new File("${outputDir}/src/PXD060757.provenance.json").delete()
+            new File("${outputDir}/src/PXD060757.sdrf.tsv").delete()
+            def copy = new File(out['PXD060757'].base_record.toString())
+            assertAll(
+                { assert process.success },
+                { assert copy.name == 'PXD060757.baseline.provenance.json' },
+                { assert !java.nio.file.Files.isSymbolicLink(copy.toPath()) },
+                { assert copy.bytes == new File("${projectDir}/tests/data/stamp/PXD060757.provenance.json").bytes },
+                { assert new File(out['PXD060757'].baseline.toString()).bytes == new File("${projectDir}/tests/data/stamp/PXD060757.sdrf.tsv").bytes },
+                { assert out['PXD000001'].base_record == null },
+                { assert new File(out['PXD000001'].agent_baseline.toString()).bytes == new File("${projectDir}/tests/data/baseline.sdrf.tsv").bytes },
+            )
+        }
+    }
+}

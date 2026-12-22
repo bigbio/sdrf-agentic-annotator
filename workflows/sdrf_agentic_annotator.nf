@@ -77,11 +77,12 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         // An existing SDRF without a published record starts a new record: one with CR line endings gets LF ones
         // first. One with a record keeps its bytes, as the record's digests are of them.
         ch_lf_baseline = LF_BASELINE(ch_existing.filter { r -> !r.base_record }.map { r -> record(pxd: r.pxd, sdrf: r.baseline, manifest: null) }).sdrf
-        // The baseline that is scored and published, and a separate copy for the refine agent
+        // The baseline that is scored and published, a separate copy for the refine agent, and a copy of its published
+        // record: the stamp step reads it after a record of an earlier run in --outdir may have been retired below
         ch_frozen = SDRF_FREEZE_BASELINE(
-            ch_existing.filter { r -> r.base_record }.map { r -> record(pxd: r.pxd, baseline: r.baseline) }.mix(ch_lf_baseline.map { r -> record(pxd: r.pxd, baseline: r.sdrf) })
+            ch_existing.filter { r -> r.base_record }.map { r -> record(pxd: r.pxd, baseline: r.baseline, base_record: r.base_record) }.mix(ch_lf_baseline.map { r -> record(pxd: r.pxd, baseline: r.sdrf, base_record: null) })
         )
-        ch_base_record = ch_existing.map { r -> record(pxd: r.pxd, base_record: r.base_record) }
+        ch_base_record = ch_frozen.map { r -> record(pxd: r.pxd, base_record: r.base_record) }
         // The sdrf-skills pattern cards that match the baseline and the PRIDE record (--pattern_cards)
         ch_refine_in = isTrue(params.pattern_cards)
             ? ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) }.join(SDRF_PATTERNS(ch_frozen.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }), by: 'pxd')
