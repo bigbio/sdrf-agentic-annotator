@@ -5,7 +5,10 @@ usage: sdrf_stamp.py IN.sdrf.tsv OUT.sdrf.tsv PIPELINE_VERSION [PXD NAMES.tsv]
 
 The tool value is `NT=sdrf-agentic-annotator;VV=v<version>`, a form the template accepts. The agents often
 write `manual curation`, which is wrong for an SDRF that a model produced. If the column is missing,
-it is added after the last `comment[sdrf template]` column.
+it is added after the last `comment[sdrf template]` column, or, with no template column, before the first
+`factor value[...]` column (factor values come last), else at the end. The SDRF 2.0.0 declarations
+(`comment[sdrf version]`, the core templates, `comment[tool metadata]`) are set before the review, by
+bin/sdrf_declare.py: the stamp may change only the tool column and the sample names.
 
 With PXD and NAMES.tsv, the samples are renamed to `<PXD>-Sample-<n>`: every distinct `source name` gets
 the next number in the order it first appears, so rows of one sample (fractions, replicate runs, labels)
@@ -31,7 +34,9 @@ def stamp(rows, version):
         i = header.index(COLUMN)
     else:
         templates = [n for n, h in enumerate(header) if h == "comment[sdrf template]"]
-        i = (templates[-1] + 1) if templates else len(header)
+        # Without a template column, before the factor values: they must stay the last columns
+        factors = [n for n, h in enumerate(header) if h.strip().lower().startswith("factor value[")]
+        i = (templates[-1] + 1) if templates else (factors[0] if factors else len(header))
         header.insert(i, COLUMN)
         for row in body:
             row.insert(i, "")
