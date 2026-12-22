@@ -115,6 +115,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Fixed`
 
+- The deterministic checks give the review the SHA-256 of the SDRF content with CRLF and a lone CR folded to LF (`sdrf-tools digest`), which the review skill compares with the manifest's `artifact_sha256`. They gave the digest of the bytes, so an unchanged SDRF with CRLF line endings looked changed.
 - The provenance record names the model a revise round ran on as its producer: `--escalate_model` in round 1, `--escalate_2_model` in round 2. It named `--annotate_model` (else `--model`) for every revise, which was wrong when an escalation model was set.
 - `bin/sdrf_stamp.py` reads and writes cells as raw TSV fields, so the stamp no longer rewrites quotes in other columns.
 - The runner image carries a PRIDE ontology cache with the 21 terms that the cache of sdrf-pipelines lacks, among them the sample types `study sample`, `control sample`, `calibration sample` and `blank`. `parse_sdrf` rejected `characteristics[sample type] = study sample` with `is not found in the given ontology list pride`, so about one in five passing SDRFs failed the stamp step. The annotate prompt names `study sample` as the default sample type and lists the other children of `sample type`. After this is merged and the image is rebuilt, the digest in `conf/base.config` has to be updated.
