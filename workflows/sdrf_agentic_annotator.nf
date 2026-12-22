@@ -104,7 +104,8 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_baseline = ch_sdrf
             .map { r -> record(pxd: r.pxd, manifest: r.baseline_manifest) }
             .join(ch_frozen.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }, by: 'pxd')
-        REFINE_DECISION(SCORE_BASELINE(ch_baseline).review, REVIEW_REVISE.out.last_review, ch_skipped)
+        // A kept existing SDRF is published with the frozen copy of its published provenance record, if it has one
+        REFINE_DECISION(SCORE_BASELINE(ch_baseline).review.join(ch_base_record, by: 'pxd'), REVIEW_REVISE.out.last_review, ch_skipped)
         ch_summary = REFINE_DECISION.out.summary
         ch_refine_decision = REFINE_DECISION.out.decision
         ch_refine_verdict = REFINE_DECISION.out.verdict
@@ -183,10 +184,10 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     // this run replaces. Where this run publishes files without a record, the old record is deleted: in final/ ...
     ch_final.filter { r -> !r.provenance }.subscribe { r -> retireStaleRecord(workflow.outputDir, "${r.pxd}/final/${r.pxd}.provenance.json") }
     // ... in <pxd>/ (an annotated SDRF, the refine decision's chosen SDRF, or a review), which gets a record only from
-    // the first review: in refine mode, or when that review did not run, there is none ...
+    // the first review, or in refine mode from the published record of a kept existing SDRF: otherwise there is none ...
     unrecorded(
         ch_annotated.map { r -> r.pxd }.mix(ch_refine_decision.map { r -> r.pxd }).mix(ch_reviewed.map { r -> r.pxd }),
-        ch_reviewed.filter { r -> r.provenance }.map { r -> r.pxd },
+        ch_reviewed.filter { r -> r.provenance }.map { r -> r.pxd }.mix(ch_refine_decision.filter { r -> r.provenance }.map { r -> r.pxd }),
     ).subscribe { pxd -> retireStaleRecord(workflow.outputDir, "${pxd}/${pxd}.provenance.json") }
     // ... and in revised/ and revised_2/ (a revised SDRF whose review did not run or wrote no record)
     unrecorded(

@@ -78,7 +78,7 @@ A provenance command that the image has but that fails is `failed`, not `stamped
 is only logged as a warning, also with `--exit_on_review_fail`: it is what an image built before
 bigbio/sdrf-skills#244 gives every passing PXD. When a run reuses an `--outdir`, it retires what an earlier run left
 next to files it replaces, with a warning each: a folder that this run publishes files in without a record
-(`<PXD>/` in refine mode or when the first review did not run, `final/` without a record, a revise folder whose
+(`<PXD>/` in refine mode, unless it keeps an existing SDRF with a published record, or when the first review did not run, `final/` without a record, a revise folder whose
 review did not run or wrote no record) loses its `<PXD>.provenance.json`, and a PXD whose `final_output` is
 `failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`. A `final/`
 folder that holds an input of the run (a `ref_sdrf` or `ref_dir` of the samplesheet) is kept, with a warning,
@@ -148,6 +148,7 @@ With `--refine`, the output differs:
     ├── <PXD>.evidence.json           ← evidence manifest of the chosen SDRF
     ├── <PXD>.review.json             ← review of the chosen SDRF
     ├── <PXD>.coverage.json           ← coverage precheck of the chosen SDRF
+    ├── <PXD>.provenance.json         ← only for a kept existing SDRF with a published record: that record
     └── final/                        ← only if the refined SDRF was accepted: stamped as in annotate mode
 ```
 
@@ -157,6 +158,7 @@ With `--refine`, the output differs:
 | `<PXD>.refine_verdict.json`                                       | The full decision: `chosen`, `reason`, and the `baseline`/`refined` `verdict`, `confidence` and `coverage`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `<PXD>.sdrf.tsv`                                                  | The chosen SDRF — the refined one if the gate accepted it (`chosen: refined`), otherwise a copy of the existing SDRF as it was given or fetched (`chosen: baseline`). An existing SDRF with lone CR line endings and no published record is reviewed and kept as its LF copy (see [Provenance record](#provenance-record)): same cells, other bytes.                                                                                                                                                                                                            |
 | `<PXD>.evidence.json`, `<PXD>.review.json`, `<PXD>.coverage.json` | The evidence manifest, review report and coverage precheck of the chosen SDRF. For a kept baseline, the evidence manifest was written by the refine agent.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `<PXD>.provenance.json`                                          | For a kept existing SDRF (`chosen: baseline`) that has a published provenance record: that record, unchanged. It ends with the kept SDRF's digest (checked before any agent ran). Otherwise there is no record here, and one that an earlier run left is deleted. |
 
 The version that was not chosen, with its manifest, coverage and review, stays in the run's
 work directory. `chosen: baseline` means the existing SDRF was kept because the refined version

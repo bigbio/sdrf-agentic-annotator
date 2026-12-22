@@ -5,7 +5,9 @@ REFINE_DECISION - accept the refined SDRF only if it scores strictly better than
 On the same review, the refined SDRF must be strictly better (see isBetter). Emits one
 decision record per PXD with the chosen SDRF and its evidence manifest, review and coverage
 report, plus <pxd>.refine_verdict.json files and refine_summary.tsv. A PXD without a refined
-review keeps its baseline. A PXD that refine mode skipped before any agent ran (`ch_skipped`) gets no
+review keeps its baseline. A kept baseline's decision carries its published provenance record (`provenance`,
+null when it has none): refine mode checked before any agent ran that the record ends with the baseline's digest,
+so it describes the kept bytes; a refined SDRF gets no record here (its record is in final/). A PXD that refine mode skipped before any agent ran (`ch_skipped`) gets no
 decision, but a summary row with chosen `skipped` and final_verdict `SKIPPED`, and a verdict file with
 the reason, so the summary and the completion check see it.
 ----------------------------------------------------------------------------------------
@@ -16,7 +18,7 @@ include { scoreOf ; isBetter ; gateVerdict } from '../utils_sdrf_agent'
 
 workflow REFINE_DECISION {
     take:
-    ch_base_rev // records: pxd, sdrf, manifest, coverage, review (baseline)
+    ch_base_rev // records: pxd, sdrf, manifest, coverage, review, base_record (baseline, with its published record or null)
     ch_final_rev // records: pxd, sdrf, manifest, coverage, review (latest review of the refined SDRF)
     ch_skipped // records: pxd, reason (skipped before any agent ran)
 
@@ -46,6 +48,7 @@ workflow REFINE_DECISION {
                 manifest: pick.manifest,
                 review: pick.review,
                 coverage: pick.coverage,
+                provenance: (chosen == 'baseline') ? b.base_record : null,
                 json: new groovy.json.JsonBuilder([
                     pxd: pxd,
                     chosen: chosen,
@@ -96,7 +99,7 @@ workflow REFINE_DECISION {
     }
 
     emit:
-    decision = ch_decision // records: pxd, chosen, final_verdict, scores, and the chosen sdrf, manifest, review, coverage
+    decision = ch_decision // records: pxd, chosen, final_verdict, scores, and the chosen sdrf, manifest, review, coverage, provenance
     verdict = ch_verdict // records: pxd, verdict (<pxd>.refine_verdict.json)
     summary = ch_summary // path: refine_summary.tsv
 }
