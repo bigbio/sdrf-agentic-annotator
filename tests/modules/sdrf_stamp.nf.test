@@ -97,9 +97,12 @@ nextflow_process {
                 assert stamped[0].provenance == null
             }
             else {
+                // A failed task's stderr reaches nf-test's stdout only with some log formats (not on GitHub Actions): read .command.err
+                def taskErrors = []
+                new File("${outputDir}/../work").eachFileRecurse(groovy.io.FileType.FILES) { f -> if (f.name == '.command.err') { taskErrors << f.text } }
                 assertAll(
                     { assert !stamped },
-                    { assert process.stdout.any { line -> line.contains('cannot copy the provenance record') } },
+                    { assert taskErrors.any { err -> err.contains('cannot copy the provenance record') } },
                     { assert path("${outputDir}/src/PXD060757.provenance.json").list().size() == 0 },
                 )
             }
@@ -133,10 +136,13 @@ nextflow_process {
                 assert stamped['PXD060758']
             }
             else {
+                // A failed task's stderr reaches nf-test's stdout only with some log formats (not on GitHub Actions): read .command.err
+                def taskErrors = []
+                new File("${outputDir}/../work").eachFileRecurse(groovy.io.FileType.FILES) { f -> if (f.name == '.command.err') { taskErrors << f.text } }
                 assertAll(
                     { assert check.contains(': OK') },
                     { assert !stamped['PXD060758'] },
-                    { assert process.stdout.any { line -> line.contains('this record continues a published record') } },
+                    { assert taskErrors.any { err -> err.contains('this record continues a published record') } },
                 )
             }
         }
