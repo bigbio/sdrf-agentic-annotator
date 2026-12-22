@@ -79,7 +79,12 @@ bigbio/sdrf-skills#244 gives every passing PXD. When a run reuses an `--outdir`,
 next to files it replaces, with a warning each: a folder that this run publishes files in without a record
 (`<PXD>/` in refine mode or when the first review did not run, `final/` without a record, a revise folder whose
 review did not run or wrote no record) loses its `<PXD>.provenance.json`, and a PXD whose `final_output` is
-`failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`.
+`failed` or `none` loses its whole `final/` folder, so the folder never contradicts `summary.tsv`. A file or
+folder that cannot be deleted is logged as an error, to be removed by hand. Two runs that share an `--outdir`
+at the same time are not supported: a run retires files without knowing which run published them, so it can
+delete what the other run has just published for the same PXD. Give concurrent runs their own `--outdir`. Also
+keep a refine `ref_sdrf` out of the `final/` folders of `--outdir`: when refine mode keeps it, the PXD's
+`final_output` is `none` and that `final/` folder is deleted (the run itself works on its own copy).
 
 `final/` of annotate mode is a new dataset: its record starts with the `annotate` entry. For a PXD that
 bigbio/sdrf-annotated-datasets already has, the CI of a pull request that replaces the published SDRF
@@ -116,6 +121,13 @@ those of the LF content. An evidence manifest whose `artifact_sha256` is the dig
 gets a copy bound to the LF content; a manifest bound to anything else is used as it is. Every other SDRF is
 used as it is.
 
+For the existing SDRF of refine mode, the record then starts with an `import` of the LF copy, and the stamp
+step checks it against that copy. The dataset CI checks it against the published file with CR line endings:
+it accepts the record because its sdrf-tools (bigbio/sdrf-skills#247) folds a lone CR like CRLF, so both files
+have one digest and the same rows. The `sdrf-tools` of the pinned image (sdrf-skills `sha-91cffce`) does not
+fold a lone CR yet. That is why an existing SDRF with lone CR line endings and a published record is still
+skipped: its bytes must stay as they are, and this sdrf-tools cannot diff them.
+
 The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
 `sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an image built on an older bundle, such
 as sdrf-skills `sha-2425028`, the pipeline writes no record: each provenance step logs a warning in its
@@ -142,7 +154,7 @@ With `--refine`, the output differs:
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `refine_summary.tsv`                                              | One row per PXD: `baseline_verdict`, `refined_verdict` (`n/a` if no refined review was produced), `chosen` (`refined`, `baseline`, or `skipped` for a PXD skipped before any agent ran, whose `<PXD>.refine_verdict.json` gives the reason), coverage (`unverifiable` if PRIDE could not be read) and confidence for each version, `final_verdict` (the verdict of the chosen SDRF, `LOW_CONF` for a PASS below `--confidence_gate`, `SKIPPED` for a skipped PXD, which `--exit_on_review_fail` counts as not passed) and `final_output` (as in `summary.tsv`). |
 | `<PXD>.refine_verdict.json`                                       | The full decision: `chosen`, `reason`, and the `baseline`/`refined` `verdict`, `confidence` and `coverage`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `<PXD>.sdrf.tsv`                                                  | The chosen SDRF — the refined one if the gate accepted it (`chosen: refined`), otherwise an unchanged copy of the existing SDRF as it was given or fetched (`chosen: baseline`).                                                                                                                                                                                                                                                                                                                                                                                |
+| `<PXD>.sdrf.tsv`                                                  | The chosen SDRF — the refined one if the gate accepted it (`chosen: refined`), otherwise a copy of the existing SDRF as it was given or fetched (`chosen: baseline`). An existing SDRF with lone CR line endings and no published record is reviewed and kept as its LF copy (see [Provenance record](#provenance-record)): same cells, other bytes.                                                                                                                                                                                                            |
 | `<PXD>.evidence.json`, `<PXD>.review.json`, `<PXD>.coverage.json` | The evidence manifest, review report and coverage precheck of the chosen SDRF. For a kept baseline, the evidence manifest was written by the refine agent.                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 The version that was not chosen, with its manifest, coverage and review, stays in the run's
