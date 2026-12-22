@@ -13,6 +13,7 @@ include { SDRF_REVISE } from '../../../modules/local/sdrf_revise'
 include { SCORE_SDRF } from '../score_sdrf'
 include { SDRF_PROVENANCE } from '../../../modules/local/sdrf_provenance'
 include { LF_LINE_ENDINGS } from '../lf_line_endings'
+include { DECLARE_V2 } from '../declare_v2'
 include { stageModel ; stageEffort } from '../utils_sdrf_agent'
 
 workflow REVISE_SDRF {
@@ -22,8 +23,9 @@ workflow REVISE_SDRF {
     stage // string: 'revise' (round 1) or 'revise_2' (round 2), the agent stage that revised the SDRF
 
     main:
-    // A revised SDRF with CR line endings gets LF ones before its review, like the input of the first review
-    ch_revised = LF_LINE_ENDINGS(SDRF_REVISE(ch_failed)).sdrf
+    // A revised SDRF with CR line endings gets LF ones before its review, and SDRF 2.0.0 declarations, like the
+    // input of the first review
+    ch_revised = DECLARE_V2(LF_LINE_ENDINGS(SDRF_REVISE(ch_failed)).sdrf).sdrf
     SCORE_SDRF(ch_revised.join(ch_failed.map { r -> record(pxd: r.pxd, evidence: r.evidence) }, by: 'pxd'))
     ch_record = SDRF_PROVENANCE(
         SCORE_SDRF.out.review.map { r -> record(pxd: r.pxd, sdrf: r.sdrf, manifest: r.manifest, review: r.review) }.join(ch_failed.map { r -> record(pxd: r.pxd, step: 'revise', previous: r.sdrf, baseline: null, producer_model: stageModel(stage), producer_effort: stageEffort(stage), reviewer_model: stageModel('review'), reviewer_effort: stageEffort('review')) }, by: 'pxd').join(ch_provenance, by: 'pxd')

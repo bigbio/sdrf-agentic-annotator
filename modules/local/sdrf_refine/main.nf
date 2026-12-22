@@ -38,7 +38,13 @@ agent SDRF_REFINE {
 
         Step 0.5 of the skill audits the baseline and fixes its defects. Also fill values that the
         baseline leaves empty or `not available` when a source supports them. Keep every other
-        baseline value: change a value only when a source contradicts it.
+        baseline value: change a value only when a source contradicts it. One exception needs no source:
+        move the SDRF 1.x forms of the baseline to 2.0.0 (the "Legacy forms" table of the skill's
+        references/templates.md): `comment[sdrf version]` `v2.0.0`, the core templates (base,
+        sample-metadata, ms-proteomics) at 2.0.0 while every other template keeps its version (`human`
+        v1.1.0), and `comment[tool metadata]` into `comment[sdrf annotation tool]`. After you finish, the
+        pipeline raises a 1.x version or core template to v2.0.0 before the review, so validate against
+        the 2.0.0 templates.
         Keep a row for every deposited run the baseline annotates, blanks, washes and QC runs included
         (`characteristics[sample type]` `blank` or `control sample`): the pipeline rejects a refined SDRF that
         covers fewer deposited runs than the baseline.
@@ -111,6 +117,7 @@ agent SDRF_REFINE {
     that file in Step 0.5 instead of the one in bigbio/sdrf-annotated-datasets.
     ${patterns ? "Read ${patterns} before Step 0.5: it holds worked examples of the patterns that apply to this dataset. Their rows show structure only: never copy their values." : ''}
     An external reviewer runs `sdrf-adversarial-review` in a fresh context (a separate pipeline task).
+    Skip Step 9.5 item 2 and do not run `sdrf-tools provenance`: the pipeline writes `${pxd}.provenance.json` itself.
     Write exactly these files in the working directory:
       - refined/${pxd}.sdrf.tsv            the refined SDRF
       - refined/${pxd}.evidence.json       its evidence manifest

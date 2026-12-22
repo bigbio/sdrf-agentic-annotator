@@ -370,6 +370,10 @@ the skills cannot know:
 - Their requests name `SDRF_REVIEW` as the external reviewer, so they write `<PXD>.validation.txt`
   and do not review their own SDRF.
 - The runner has no MCP tools. The agents use `sdrf-tools fetch` and `sdrf-tools ols` instead.
+- `SDRF_ANNOTATE`, `SDRF_REFINE` and `SDRF_REVISE` skip the skill's provenance append (Step 9.5 item 2):
+  the pipeline writes `<PXD>.provenance.json`. They are told to declare SDRF 2.0.0 (`v2.0.0`, the core
+  templates at 2.0.0, other templates at their own version); refine may change these declarations of
+  the baseline without a source. `SDRF_DECLARE` raises any 1.x declaration they leave before the review.
 - The reviewer receives the original request, the SDRF, the evidence manifest, the validation
   output, `evidence/` and the coverage precheck. It records `confidence` and `coverage`.
 

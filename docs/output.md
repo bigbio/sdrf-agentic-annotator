@@ -132,6 +132,18 @@ those of the LF content. An evidence manifest whose `artifact_sha256` is the dig
 gets a copy bound to the LF content; a manifest bound to anything else is used as it is. Every other SDRF is
 used as it is.
 
+The SDRF of the annotate, refine and revise agents then declares SDRF 2.0.0 before its review
+(`SDRF_DECLARE`, `bin/sdrf_declare.py`): a 1.x `comment[sdrf version]` (or a missing one) becomes `v2.0.0`, a
+core template (base, sample-metadata, ms-proteomics) declared at 1.x becomes v2.0.0 while every other template
+keeps its version, and the lesSDRF column `comment[tool metadata]` becomes `comment[sdrf annotation tool]`. The
+agent's entry (`annotate`, or `revise` with the cells changed) and the review then cover these cells, and an
+evidence manifest bound to the agent's bytes gets a copy bound to the declared content. The stamp cannot make
+this change: `sdrf-tools` refuses a `stamp` entry that changes any column but `source name` and
+`comment[sdrf annotation tool]`. An existing SDRF (the baseline of refine mode, the SDRF of review-existing
+mode) is not changed, as its import entry and published record describe its bytes. Nothing else is migrated:
+other 1.x forms (renamed columns, `TA=['C']`) are left to the agents, and `sdrf-tools structure` in the
+review's checks reports them.
+
 For the existing SDRF of refine mode, the record then starts with an `import` of the LF copy, and the stamp
 step checks it against that copy. The dataset CI checks it against the published file with CR line endings:
 it accepts the record because its sdrf-tools (bigbio/sdrf-skills#247) folds a lone CR like CRLF, so both files

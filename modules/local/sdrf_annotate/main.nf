@@ -57,7 +57,8 @@ agent SDRF_ANNOTATE {
     In `${pxd}.evidence.json`, keep facts genuinely absent from all sources in `"limitations": [...]`; if any column still has checkable ambiguity that an escalation pass could resolve, record `"uncertainties": [{"column": "<column>", "reason": "<what is ambiguous>", "candidate_sources": "<file or section>"}]`.
     Do not ask questions.
     External reviewer: a separate pipeline task runs `sdrf-adversarial-review` in a fresh context.
-    Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL.
+    Hand the Step 9.5 review off to it and give the status REVIEW_PENDING_EXTERNAL. Skip Step 9.5 item 2 and do not run `sdrf-tools provenance`: the pipeline writes `${pxd}.provenance.json` itself.
+    Declare SDRF 2.0.0: `comment[sdrf version]` `v2.0.0`, and the core templates (base, sample-metadata, ms-proteomics) at the `latest` version in templates.yaml (2.0.0); every other template keeps its released version (`human` v1.1.0). The tool goes into `comment[sdrf annotation tool]`, never `comment[tool metadata]`. After you finish, the pipeline raises a 1.x version or core template to v2.0.0 before the review, so validate against the 2.0.0 templates.
     Before you give the status, list the working directory and write any of these files that is missing; the task fails without every one of them: `${pxd}.sdrf.tsv`; `${pxd}.evidence.json` (the evidence manifest itself, not only a copy under evidence/); `${pxd}.validation.txt` (the full output of `parse_sdrf validate-sdrf` on the final SDRF); `${pxd}.report.md` (a short report: templates, sources, open questions); `samples.tsv`; `technical.tsv`; the folder `evidence/`.
     """
 }

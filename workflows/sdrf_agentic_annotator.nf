@@ -19,6 +19,7 @@ include { REFINE_DECISION } from '../subworkflows/local/refine_decision'
 include { FINAL_STATUS } from '../subworkflows/local/final_status'
 include { LF_LINE_ENDINGS as LF_BASELINE } from '../subworkflows/local/lf_line_endings'
 include { LF_LINE_ENDINGS as LF_AGENT } from '../subworkflows/local/lf_line_endings'
+include { DECLARE_V2 } from '../subworkflows/local/declare_v2'
 include { baseRecordProblem ; datasetsSdrf ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleFolder ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
@@ -100,7 +101,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_refine_in = isTrue(params.pattern_cards)
             ? ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline) }.join(SDRF_PATTERNS(ch_frozen.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }), by: 'pxd')
             : ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.agent_baseline, patterns: null) }
-        ch_sdrf = LF_AGENT(SDRF_REFINE(ch_refine_in)).sdrf
+        ch_sdrf = DECLARE_V2(LF_AGENT(SDRF_REFINE(ch_refine_in)).sdrf).sdrf
 
         // Refine mode revises the refined SDRF at most once. Its provenance record continues the published
         // record of the existing SDRF (a PXD whose record cannot be continued was skipped above), else starts
@@ -170,7 +171,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
                 !isTrue(params.skip_undeliverable) || d.deliverable
             }.map { r -> record(pxd: r.pxd, prefill: r.prefill, sheet: isTrue(params.sheet) ? r.sheet : null, prefetched: r.prefetched) }
             : ch_pxd.map { pxd -> record(pxd: pxd, prefill: null, sheet: null, prefetched: null) }
-        ch_sdrf = LF_AGENT(SDRF_ANNOTATE(ch_start)).sdrf
+        ch_sdrf = DECLARE_V2(LF_AGENT(SDRF_ANNOTATE(ch_start)).sdrf).sdrf
         REVIEW_REVISE(ch_sdrf.map { r -> r + record(origin: 'annotate', provenance: null, baseline: null) }, max_rounds)
         SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
         ch_summary = SUMMARISE_REVIEWS.out.summary
