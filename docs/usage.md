@@ -34,6 +34,10 @@ When `ref_sdrf` is empty, `SDRF_DATASETS_TREE` resolves the HEAD commit of
 run (two requests to api.github.com, which allows 60 unauthenticated requests an hour per IP address;
 a failed request is retried after 30, 60 and 90 seconds, then the run stops). With `-resume`, the run
 reuses the commit and listing of the first run; run without `-resume` to refine against a newer commit.
+When the task's environment has `GITHUB_TOKEN`, both requests send it in an `Authorization` header and count
+against the token's rate limit instead. A container does not see the variable unless it is passed in, for
+example with `-c` and a config file that sets `docker.envWhitelist = 'GITHUB_TOKEN'` (or
+`singularity.envWhitelist`, `apptainer.envWhitelist`); the token is not written to the task's files.
 `SDRF_FETCH_BASELINE` then downloads `<PXD>.sdrf.tsv` at that commit from raw.githubusercontent.com.
 If the PXD has only one SDRF with another
 name, it takes that file. A PXD without a curated SDRF, or with several and none named

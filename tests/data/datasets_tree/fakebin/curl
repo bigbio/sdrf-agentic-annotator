@@ -1,0 +1,21 @@
+#!/bin/bash
+# Stand-in for curl in tests/modules/sdrf_datasets_tree.nf.test: answers the two api.github.com requests of
+# SDRF_DATASETS_TREE without the network. Whether the request carried "Authorization: Bearer test-token" shows in
+# the answer: the commit is a...a (with it) or b...b (without), and the listing names AUTH or NOAUTH.
+auth=NOAUTH
+out=
+url=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -H) [ "$2" = 'Authorization: Bearer test-token' ] && auth=AUTH; shift ;;
+        -o) out=$2; shift ;;
+        -*) ;;
+        *) url=$1 ;;
+    esac
+    shift
+done
+case "$url" in
+    */commits/HEAD) [ $auth = AUTH ] && printf 'a%.0s' $(seq 40) || printf 'b%.0s' $(seq 40); echo ;;
+    */git/trees/*) printf '{"truncated": false, "tree": [{"path": "README.md"}, {"path": "datasets/%s/%s.sdrf.tsv"}]}\n' $auth $auth > "$out" ;;
+    *) echo "unexpected request: $url" >&2; exit 22 ;;
+esac
