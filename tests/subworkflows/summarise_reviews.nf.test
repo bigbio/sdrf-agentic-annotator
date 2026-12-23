@@ -39,6 +39,8 @@ nextflow_workflow {
                     record(pxd: 'PXD000004', dir: 'revised'),
                     record(pxd: 'PXD000005', dir: 'revised'),
                 )
+                // every PXD of the samplesheet: PXD000006 never reached its first review (annotation failed or skipped)
+                input[4] = channel.of('PXD000001', 'PXD000002', 'PXD000003', 'PXD000004', 'PXD000005', 'PXD000006').map { p -> record(pxd: p) }
                 """
             }
         }
@@ -53,6 +55,7 @@ nextflow_workflow {
                     'PXD000003\tPASS\tLOW_CONF\tfalse\t-1.0\tunverifiable',
                     'PXD000004\tFAIL\tFAIL\ttrue\t0.4\t1.0',
                     'PXD000005\tFAIL\tNO_REVIEW\ttrue\tNA\tNA',
+                    'PXD000006\tNO_SDRF\tNO_SDRF\tfalse\tNA\tNA',
                 ] }
             )
         }
@@ -70,6 +73,7 @@ nextflow_workflow {
                 input[1] = channel.empty()
                 input[2] = channel.empty()
                 input[3] = channel.empty()
+                input[4] = channel.of(record(pxd: 'PXD000001'))
                 """
             }
         }

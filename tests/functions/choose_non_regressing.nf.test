@@ -1,0 +1,53 @@
+nextflow_function {
+
+    name "Test the regression guard of a revise round"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "chooseNonRegressing"
+    tag "unit"
+
+    // coverage_error.json: the coverage could not be measured (the PRIDE lookup failed)
+    test("a passing revision whose coverage could not be measured replaces a failed review") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000001', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_full.json")]
+                input[1] = [pxd: 'PXD000001', review: file("\${data}/review_pass.json"), coverage: file("\${data}/coverage_error.json")]
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'revised'
+        }
+    }
+
+    test("a failing revision whose coverage could not be measured does not replace a failed review with full coverage") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000001', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_full.json")]
+                input[1] = [pxd: 'PXD000001', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_error.json")]
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'fallback_initial'
+        }
+    }
+
+    test("a passing revision whose measured coverage fell below the minimum does not replace a failed review with full coverage") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000001', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_full.json")]
+                input[1] = [pxd: 'PXD000001', review: file("\${data}/review_pass.json"), coverage: file("\${data}/coverage_half.json")]
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'fallback_initial'
+        }
+    }
+}

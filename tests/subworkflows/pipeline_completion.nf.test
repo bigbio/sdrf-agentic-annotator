@@ -177,4 +177,44 @@ nextflow_workflow {
             )
         }
     }
+
+    test("a PXD without an SDRF to review stops the run with --exit_on_review_fail") {
+
+        when {
+            params {
+                exit_on_review_fail = true
+            }
+            workflow {
+                """
+                def tsv = file("${outputDir}/summary.tsv")
+                tsv.text = 'pxd\\tinitial_verdict\\tfinal_verdict\\nPXD000001\\tNO_SDRF\\tNO_SDRF\\nPXD000002\\tPASS\\tPASS\\n'
+                input[0] = channel.of(tsv)
+                """
+            }
+        }
+
+        then {
+            assert workflow.failed
+        }
+    }
+
+    test("NO_SDRF only warns without --exit_on_review_fail") {
+
+        when {
+            params {
+                exit_on_review_fail = false
+            }
+            workflow {
+                """
+                def tsv = file("${outputDir}/summary.tsv")
+                tsv.text = 'pxd\\tinitial_verdict\\tfinal_verdict\\nPXD000001\\tNO_SDRF\\tNO_SDRF\\n'
+                input[0] = channel.of(tsv)
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+        }
+    }
 }

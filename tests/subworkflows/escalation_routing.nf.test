@@ -46,6 +46,7 @@ nextflow_workflow {
                     record(pxd: 'PXD000015', dir: 'revised'),
                     record(pxd: 'PXD000015', dir: 'revised_2'),
                 )
+                input[4] = channel.of('PXD000011', 'PXD000012', 'PXD000013', 'PXD000014', 'PXD000015').map { p -> record(pxd: p) }
                 """
             }
         }
@@ -100,6 +101,7 @@ nextflow_workflow {
                 input[1] = channel.of(view.call('PXD000021', 'review_pass.json', 'PASS'))
                 input[2] = channel.empty()
                 input[3] = channel.of(record(pxd: 'PXD000021', dir: 'revised'))
+                input[4] = channel.of('PXD000021', 'PXD000022', 'PXD000023').map { p -> record(pxd: p) }
                 """
             }
         }
