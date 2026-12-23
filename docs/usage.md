@@ -357,9 +357,10 @@ image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). Both are at sdrf-skills `324ff7c`, the commit of the Dockerfile's bundle. The image
-pinned in `conf/base.config` is built on `16421b6`, whose skills differ from `324ff7c` only in two texts of
-`sdrf-annotate` (`references/patterns/reagent-sites.md` and `references/validation.md`).
+default and the study-design paragraph). Both are at sdrf-skills `e1680a9`, the commit of the Dockerfile's bundle. The image
+pinned in `conf/base.config` is still built on `16421b6` until the image built from the `e1680a9` bundle is published: its
+bundle has no `sdrf-tools rules`, so the organism part section of the checks reads "not run" there, and the `bin/` scripts
+that import `tools.label_rules` or `tools.organism_part` need the newer bundle.
 Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
 

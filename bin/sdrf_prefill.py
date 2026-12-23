@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import sdrf_label
+from tools.organism_part import BLOCKED
 from tools.record_reconcile import proteases_in_record, prose
 
 # Accessions of the enzymes that sdrf-skills writes in its own examples; the others get a name only.
@@ -36,12 +37,7 @@ ACQUISITION = (
 SEARCH_PARAMS = re.compile(r"(^|/)(mqpar\.xml|parameters\.txt|fragger\.params|summary\.txt)$|\.(msf|pdresult)$|diann.*\.log$|report\.log\.txt$", re.IGNORECASE)
 # Record values that name no tissue are never a prefilled organism part (the corpus rule of `sdrf-tools rules`);
 # `not applicable` is left to the agent, which knows whether the organism has anatomical parts.
-try:
-    from tools.organism_part import BLOCKED as PLACEHOLDER_PARTS
-except ImportError:  # a pinned sdrf-skills that predates the rule
-    PLACEHOLDER_PARTS = {"", "not available", "cell culture", "cell", "cells", "cell line", "primary cell", "culture medium",
-                         "cell suspension culture"}
-PLACEHOLDER_PARTS = set(PLACEHOLDER_PARTS) | {"not applicable"}
+PLACEHOLDER_PARTS = BLOCKED | {"not applicable"}
 RESULT_FILES = re.compile(r"\.(mzid|mztab)(\.gz)?$|\.pride\.mztab\.gz$|\.xml(\.gz)?$", re.IGNORECASE)
 
 
