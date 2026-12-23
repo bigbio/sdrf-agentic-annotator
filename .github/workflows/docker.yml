@@ -14,6 +14,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -30,9 +32,66 @@ jobs:
           tags: |
             type=raw,value=dev,enable={{is_default_branch}}
             type=semver,pattern={{version}}
-      - uses: docker/build-push-action@v6
+      - id: push
+        uses: docker/build-push-action@v6
         with:
           context: docker
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # After the :dev image is published from main, open a pull request that pins it by digest in
+  # conf/base.config (runs use the pinned digest, never :dev). A pin pull request changes only conf/ and
+  # CHANGELOG.md, so merging it does not start this workflow again. Pull requests opened with the default
+  # GITHUB_TOKEN do not start CI; set the secret SDRF_BOT_TOKEN to have CI run on them.
+  pin:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.digest != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.SDRF_BOT_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pin the new image
+        id: pin
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          skills=$(sed -n 's/^ARG SDRF_SKILLS_IMAGE=.*:sha-\([0-9a-f]*\)$/\1/p' docker/Dockerfile)
+          n=$(python .github/scripts/pin_runner_image.py "$DIGEST" --changelog CHANGELOG.md --commit "$COMMIT" --skills "$skills")
+          echo "changed=$n" >> "$GITHUB_OUTPUT"
+          echo "skills=$skills" >> "$GITHUB_OUTPUT"
+      - name: Open the pull request
+        if: steps.pin.outputs.changed != '0'
+        env:
+          GH_TOKEN: ${{ secrets.SDRF_BOT_TOKEN || github.token }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          COMMIT: ${{ github.sha }}
+          SKILLS: ${{ steps.pin.outputs.skills }}
+        run: |
+          set -euo pipefail
+          short=${COMMIT:0:7}
+          branch="pin-runner/$short"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add conf/base.config CHANGELOG.md
+          git commit -m "Pin the runner image built from $short (sdrf-skills sha-$SKILLS)"
+          git push --force -u origin "$branch"
+          printf '%s\n' \
+            "Pins the runner image built from main at \`$short\` with the sdrf-skills \`sha-$SKILLS\` bundle in \`conf/base.config\` (the plain processes and the agent container):" \
+            "" \
+            "\`ghcr.io/bigbio/sdrf-agentic-annotator:dev@$DIGEST\`" \
+            "" \
+            "Runs use this digest from the merge on. Check \`docs/usage.md\` and \`docs/output.md\`, which name the pinned bundle." \
+            > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "Pin the runner image built from $short" --body-file "$RUNNER_TEMP/body.md"

@@ -19,7 +19,6 @@ workflow {
 
     publish:
     summary = SDRF_AGENTIC_ANNOTATOR.out.summary
-    escalation_summary = SDRF_AGENTIC_ANNOTATOR.out.escalation_summary
     annotated = SDRF_AGENTIC_ANNOTATOR.out.annotated
     reviewed = SDRF_AGENTIC_ANNOTATOR.out.reviewed
     revised = SDRF_AGENTIC_ANNOTATOR.out.revised
@@ -65,7 +64,7 @@ output {
             r.names >> "${r.pxd}/final/${r.names.name}"
         }
     }
-    // revise round 1 in <pxd>/revised/, round 2 in <pxd>/revised_2/
+    // the revise round in <pxd>/revised/
     revised {
         path { r ->
             r.sdrf >> "${r.pxd}/${r.dir}/${r.sdrf.name}"
@@ -85,9 +84,6 @@ output {
         }
     }
     summary {
-        path '.'
-    }
-    escalation_summary {
         path '.'
     }
     // the chosen SDRF (refined or existing) with its evidence manifest, review and coverage report, and the published

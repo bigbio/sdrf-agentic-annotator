@@ -27,14 +27,15 @@ process SDRF_PREFILL {
     // Exit 2 is a failed PRIDE or Europe PMC lookup. Europe PMC answers 500 in bursts, so each retry waits
     // 1, 2 then 3 minutes; after three retries the task writes an `error` instead. The wait is in the
     // directive, not the script, so the task hash (and -resume of running campaigns) is unchanged.
-    // A task that runs past its time limit (exit 143 under the local executor, 140 under SLURM) is dropped:
-    // that PXD gets no annotation, and the run goes on with the others.
+    // Any other failure, such as a task that runs past its time limit (exit 143 under the local executor, 140
+    // under SLURM), drops that PXD and the run goes on with the others, unless --fail_fast is set.
     errorStrategy {
         if (task.exitStatus == 2) {
             sleep(60000L * task.attempt)
             return 'retry'
         }
-        return task.exitStatus in [140, 143] ? 'ignore' : 'terminate'
+        // any other failure skips this dataset (stops the run with --fail_fast)
+        return params.fail_fast in [true, 'true'] ? 'terminate' : 'ignore'
     }
     maxRetries 3
 

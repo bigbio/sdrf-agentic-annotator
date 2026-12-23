@@ -23,8 +23,9 @@ process SDRF_FETCH_BASELINE {
 
     label 'process_single'
 
-    // Exit 2 is a failed lookup or download (network); any other failure is final.
-    errorStrategy task.exitStatus == 2 && task.attempt <= 3 ? 'retry' : 'terminate'
+    // Exit 2 is a failed lookup or download (network), retried; any other failure, or the last retry, skips this
+    // dataset (stops the run with --fail_fast).
+    errorStrategy task.exitStatus == 2 && task.attempt <= 3 ? 'retry' : ((params.fail_fast as String) == 'true' ? 'terminate' : 'ignore')
     maxRetries 3
 
     input:

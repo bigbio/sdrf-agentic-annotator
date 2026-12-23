@@ -177,10 +177,10 @@ def test_each_agent_entry_names_the_effort_of_its_stage_or_none(tmp_path, tools)
     assert option(annotate, "--effort") == "high" and option(review, "--effort") == "low"
     earlier = write(tmp_path / "earlier" / "PXD1.provenance.json", json.dumps({"entries": [{"index": 0, "step": "annotate"}]}))
     previous = write(tmp_path / "previous" / "PXD1.sdrf.tsv", SDRF.replace("b.raw", "c.raw"))
-    args = review_args(tmp_path, "revise", "--record", str(earlier), "--previous", str(previous), "--producer-model", "openai/escalated", "--producer-effort", "xhigh")
+    args = review_args(tmp_path, "revise", "--record", str(earlier), "--previous", str(previous), "--producer-model", "openai/producer", "--producer-effort", "xhigh")
     assert sdrf_provenance.main(args) == 0
     revise, review = tools()[2:]
-    assert (option(revise, "--model"), option(revise, "--effort")) == ("openai/escalated", "xhigh")
+    assert (option(revise, "--model"), option(revise, "--effort")) == ("openai/producer", "xhigh")
     assert "--effort" not in review
 
 
@@ -594,7 +594,7 @@ def test_a_revise_that_changed_nothing_then_a_fail_then_a_revise_passes_the_chec
     first, r0 = run_round(tmp_path, monkeypatch, "annotate", SDRF, "FAIL", step="annotate", findings=[BLOCKER])
     same, r1 = run_round(tmp_path, monkeypatch, "revised", SDRF, "FAIL", "--record", str(r0), "--previous", str(first), findings=[BLOCKER])
     assert [e["step"] for e in json.loads(r1.read_text())["entries"]] == ["annotate", "review", "review"]
-    second, r2 = run_round(tmp_path, monkeypatch, "revised_2", SDRF.replace("b\thomo", "c\thomo"), "PASS", "--record", str(r1), "--previous", str(same))
+    second, r2 = run_round(tmp_path, monkeypatch, "revised_again", SDRF.replace("b\thomo", "c\thomo"), "PASS", "--record", str(r1), "--previous", str(same))
     entries = stamp_and_check(tmp_path, monkeypatch, second, r2)
     assert [e["step"] for e in entries] == ["annotate", "review", "review", "revise", "review", "stamp"]
     assert entries[3]["addresses"] == [{"entry": 1, "finding": 0}, {"entry": 2, "finding": 0}]
