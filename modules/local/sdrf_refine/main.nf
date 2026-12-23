@@ -85,8 +85,13 @@ agent SDRF_REFINE {
              a result file, or the PRIDE record. A value supported only by the PRIDE record text is lower
              confidence than one from the paper or the files.
 
-        Before you finish, Step 9 of the skill and `sdrf-tools check <sdrf>` must pass on the
-        refined SDRF. `sdrf-tools check` must not report "ISSUES FOUND". The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
+        Before you finish, run Step 9 of the skill and `sdrf-tools check <sdrf>` on the refined SDRF and
+        fix every real issue they report. The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
+        If `sdrf-tools check` calls an accession hallucinated or not found, look the accession up yourself
+        (UNIMOD in https://www.unimod.org/obo/unimod.obo, other ontologies in OLS): a checker that cannot
+        resolve an accession is not evidence that the accession is wrong. Keep an accession that exists and
+        names the value, and record the check message and your lookup in the evidence manifest.
+        Never delete a correct accession to make the check pass.
 
         Also write an evidence manifest, in the same schema, for the baseline SDRF. For each of its
         values that is not a reserved word, cite the source that supports it, or list the value
