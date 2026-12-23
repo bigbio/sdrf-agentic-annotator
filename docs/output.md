@@ -126,8 +126,9 @@ The model and effort of each agent entry are the settings that `conf/base.config
 that stage (`stageModel` and `stageEffort`; a unit test keeps the two in step), not values that the agent
 runtime reports: a custom config that sets another model for an agent process is not reflected in the record.
 
-`sdrf-tools` reads an SDRF with only CRLF folded, so it cannot diff one whose rows end in a lone CR. Before its
-first review, such an SDRF (from the annotate, refine or revise agent, the SDRF that review-existing mode reads,
+The `sdrf-tools` of an image built before sdrf-skills `sha-16421b6` reads an SDRF with only CRLF folded, so it
+cannot diff one whose rows end in a lone CR; the pinned image's `sdrf-tools` folds a lone CR like CRLF
+(bigbio/sdrf-skills#247). So that every runner image gives the same record, before its first review, such an SDRF (from the annotate, refine or revise agent, the SDRF that review-existing mode reads,
 or the existing SDRF of refine mode when it has no published record) is rewritten with LF line endings under
 the same name (`SDRF_LINE_ENDINGS`). The reviewed and published files and every digest in the record are then
 those of the LF content. An evidence manifest whose `artifact_sha256` is the digest of the original bytes
@@ -137,9 +138,10 @@ used as it is.
 For the existing SDRF of refine mode, the record then starts with an `import` of the LF copy, and the stamp
 step checks it against that copy. The dataset CI checks it against the published file with CR line endings:
 it accepts the record because its sdrf-tools (bigbio/sdrf-skills#247) folds a lone CR like CRLF, so both files
-have one digest and the same rows. The `sdrf-tools` of the pinned image (sdrf-skills `sha-91cffce`) does not
-fold a lone CR yet. That is why an existing SDRF with lone CR line endings and a published record is still
-skipped: its bytes must stay as they are, and this sdrf-tools cannot diff them.
+have one digest and the same rows. An existing SDRF with lone CR line endings and a published record is still
+skipped: its bytes must stay as its record describes them, the pipeline's own digests (`sdrfDigest` and
+`bin/sdrf_provenance.py`) fold only CRLF, and an image built before `sha-16421b6` (set in a custom config) could
+not diff it, so its stamp step would fail after every agent of the PXD has run.
 
 After `SDRF_LINE_ENDINGS`, the SDRF of the annotate, refine and revise agents declares SDRF 2.0.0 before
 its review (`SDRF_DECLARE`, `bin/sdrf_declare.py`): a 1.x `comment[sdrf version]` (or a missing one) becomes `v2.0.0`, a
@@ -156,12 +158,15 @@ this change: `sdrf-tools` refuses a `stamp` entry that changes any column but `s
 `comment[sdrf annotation tool]`. An existing SDRF (the baseline of refine mode, the SDRF of review-existing
 mode) is not changed, as its import entry and published record describe its bytes. Nothing else is migrated:
 other 1.x forms (renamed columns, `TA=['C']`) are left to the agents. `sdrf-tools structure` in the review's
-checks reports them (`legacy-format`) with an image built on sdrf-skills `sha-16421b6` or later; the image
-pinned in `conf/base.config` (`sha-91cffce`, below) does not.
+checks reports them (`legacy-format`) with an image built on sdrf-skills `sha-16421b6` or later, such as the
+image pinned in `conf/base.config` (below).
 
-The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-91cffce`, which has the
-`sdrf-tools provenance` command (bigbio/sdrf-skills#244). With an image built on an older bundle, such
-as sdrf-skills `sha-2425028`, the pipeline writes no record: each provenance step logs a warning in its
+The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-e1680a9`. Its
+`sdrf-tools provenance` (bigbio/sdrf-skills#244, entry version 2 from bigbio/sdrf-skills#251) writes records
+with `schema_version` 2, which the `sdrf-tools` of an image built on sdrf-skills `sha-91cffce` refuses: it cannot
+continue or check them. To roll the runner image back, use one whose `sdrf-tools` reads version 2 (built on
+`sha-16421b6` or later); the dataset CI needs the same to check a record this image wrote. With an image built
+on a bundle without `sdrf-tools provenance`, such as sdrf-skills `sha-2425028`, the pipeline writes no record: each provenance step logs a warning in its
 task output, `final/` has no `<PXD>.provenance.json`, and `<PXD>.provenance_check.txt` says the check
 was skipped.
 

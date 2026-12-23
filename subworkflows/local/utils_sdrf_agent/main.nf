@@ -219,13 +219,15 @@ def byteText(path) {
     return new String(f.bytes, 'ISO-8859-1')
 }
 
-// Whether an SDRF has a line that ends in a CR not followed by LF. sdrf-tools reads an SDRF with only CRLF
-// folded, so it cannot diff such an SDRF: LF_LINE_ENDINGS gives it LF line endings before its first review.
+// Whether an SDRF has a line that ends in a CR not followed by LF. The sdrf-tools of an image built before
+// sdrf-skills sha-16421b6 reads an SDRF with only CRLF folded, so it cannot diff such an SDRF (the pinned image's
+// folds a lone CR like CRLF): LF_LINE_ENDINGS gives it LF line endings before its first review, for every image.
 def hasLoneCr(path) {
     return byteText(path).replace('\r\n', '').contains('\r')
 }
 
-// The SDRF digest of sdrf-tools (the sha256 of the content with CRLF folded to LF)
+// The SDRF digest of sdrf-tools (the sha256 of the content with CRLF folded to LF). From sdrf-skills sha-16421b6 on,
+// sdrf-tools folds a lone CR too; the two agree for every SDRF without a lone CR, which baseRecordProblem rules out.
 def sdrfDigest(path) {
     def folded = byteText(path).replace('\r\n', '\n').getBytes('ISO-8859-1')
     return java.security.MessageDigest.getInstance('SHA-256').digest(folded).encodeHex().toString()
@@ -235,7 +237,9 @@ def sdrfDigest(path) {
 // null when it can, or when there is no record. The refined SDRF's record must start with the published entries
 // and the dataset CI checks it with --base-record, so a record that does not end with the existing SDRF (or
 // cannot be read) would fail the stamp step after every agent of the PXD has run. An existing SDRF with a lone
-// CR cannot keep its digest and be diffed by sdrf-tools, so it cannot continue its record either.
+// CR cannot continue its record either: it must keep its bytes, sdrfDigest and bin/sdrf_provenance.py fold only
+// CRLF, and the sdrf-tools of an image built before sdrf-skills sha-16421b6 (still allowed in a custom config)
+// cannot diff it, so the stamp step would fail after every agent had run.
 def baseRecordProblem(baseline, rec) {
     if (!rec) {
         return null
@@ -254,7 +258,7 @@ def baseRecordProblem(baseline, rec) {
         return "its provenance record ${f.name} has no entries"
     }
     if (hasLoneCr(baseline)) {
-        return "it has CR line endings, which sdrf-tools cannot diff, and the refined SDRF's record must continue its published record unchanged"
+        return "it has CR line endings, which an sdrf-tools before sdrf-skills sha-16421b6 cannot diff, and the refined SDRF's record must continue its published record unchanged"
     }
     def digest = sdrfDigest(baseline)
     def last = entries.last().sha256_after

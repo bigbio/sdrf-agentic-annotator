@@ -5,7 +5,7 @@ nextflow_workflow {
     workflow "PROVENANCE_CHAIN"
     tag "container"  // runs sdrf-tools and parse_sdrf in the processes: needs the runner container (-profile docker)
 
-    // sdrf-tools cannot diff an SDRF whose rows end in a lone CR, so the stamp entry (`--diff-from` the reviewed
+    // An sdrf-tools before sdrf-skills sha-16421b6 cannot diff an SDRF whose rows end in a lone CR, so the stamp entry (`--diff-from` the reviewed
     // SDRF) used to fail and the PXD ended `failed`. LF_LINE_ENDINGS gives the SDRF LF line endings before its
     // review, and DECLARE_V2 raises its v1.1.0 declarations: the review report here is of the LF content with
     // v2.0.0 declarations, as the review agent would write it.
