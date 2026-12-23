@@ -67,7 +67,11 @@ agent SDRF_REFINE {
              channel's sample from the paper or its supplement. Never invent a channel identity: follow the skill's
              channel-map ladder and leave an unrecoverable channel `not available`.
           4. Organism part: the tissue of origin stated in the paper; for a cell line the Cellosaurus site of
-             origin. `cell culture`, `primary cell` and `cell line` are not organism parts.
+             origin. `cell culture`, `primary cell`, `cell line` and the cell line's name are not organism parts,
+             and the part is never `not available`: `multicellular organism` (`whole plant` for plants) for a whole
+             organism, `not applicable` only for bacteria, archaea, viruses, single-celled eukaryotes or synthetic
+             samples. If no source gives the part, never guess one: keep the baseline's value and say in the
+             report that the SDRF needs manual curation.
           5. Age: the ages or age range the paper gives, as `NY`, `NM` or `NW`; a range as `40Y-60Y`. Write
              `not available` only when neither the paper nor the supplement gives one.
           6. Compared variables (diet, genotype, knockdown, treatment and dose, time point, disease state, sleep
