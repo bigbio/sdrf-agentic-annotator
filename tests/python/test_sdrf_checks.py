@@ -136,9 +136,47 @@ def test_an_image_without_rules_says_so_and_does_not_run_it(tmp_path):
 
     def runner(cmd):
         seen.append(cmd)
-        return (2, "invalid choice: 'rules'") if cmd[1] == "rules" else (0, "ok")
+        return (2, "error: argument command: invalid choice: 'rules'") if cmd[1] == "rules" else (0, "ok")
 
     text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
     assert [c for c in seen if c[1] == "rules"] == [["sdrf-tools", "rules", "--help"]]
-    assert "## sdrf-tools rules (not run)" in text and "probe exit 2" in text and "by hand" in text
+    assert "## sdrf-tools rules (not available)" in text and "probe exit 2" in text and "by hand" in text
     assert sdrf_checks.commands(write(tmp_path), rules=True)[-1][1][-1] == "--offline"
+
+
+def test_a_rules_crash_is_marked_incomplete_not_a_pass(tmp_path):
+    def runner(cmd):
+        if cmd[1] == "rules" and "--help" not in cmd:
+            return 1, "Traceback (most recent call last): boom"
+        return 0, "ok"
+
+    text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
+    assert "Rules result: INCOMPLETE" in text and "do not waive it" in text
+
+
+def test_rules_state_survives_the_cap_and_needs_a_rendered_blocker(tmp_path):
+    long_crash = "Traceback mentioning BLOCKER in a source line\n" + "x" * 50000
+
+    def runner(cmd):
+        if cmd[1] == "rules" and "--help" not in cmd:
+            return 1, long_crash
+        return 0, "ok"
+
+    text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
+    assert "Rules result: INCOMPLETE" in text and "[cut:" in text
+
+
+def test_rules_with_a_rendered_blocker_is_completed():
+    out = "## Curation rules\n\n- **BLOCKER** (organism-part, rows 1-2): cell culture is not an organism part."
+    assert "COMPLETED, 1 BLOCKER" in sdrf_checks.rules_state(1, out)
+    assert sdrf_checks.rules_state(0, "No finding").startswith("Rules result: COMPLETED, no blocker")
+
+
+def test_a_failed_probe_that_is_not_invalid_choice_is_incomplete_not_waived(tmp_path):
+    def runner(cmd):
+        if cmd[1] == "rules":
+            raise TimeoutError("probe timed out")
+        return 0, "ok"
+
+    text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
+    assert "Rules result: INCOMPLETE" in text and "by hand" not in text

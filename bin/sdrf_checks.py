@@ -11,6 +11,7 @@ code and output. The script never fails: a command that cannot run is reported i
 """
 import csv
 import hashlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -79,14 +80,35 @@ def commands(sdrf, record=None, files=None, rules=False):
     return cmds
 
 
+BLOCKER_LINE = re.compile(r"^- \*\*BLOCKER\*\*", re.M)  # how `sdrf-tools rules` renders a blocker finding
+
+
 def probe_rules(run=None):
-    """(available, why) for the `rules` command of the sdrf-tools on PATH (images built before bigbio/sdrf-skills#263 lack it)."""
+    """("available" | "absent" | "unknown", why) for the `rules` command of the sdrf-tools on PATH.
+
+    "absent" only when argparse rejects the subcommand (images built before bigbio/sdrf-skills#263): the one case in
+    which the reviewer may check the rules by hand. Any other probe failure is "unknown", which reads as incomplete."""
     try:
         code, text = (run or run_command)(["sdrf-tools", "rules", "--help"])
-    except Exception as e:  # noqa: BLE001 - no sdrf-tools, or it cannot start: no rules check
-        return False, f"{type(e).__name__}: {e}"
-    first = (text or "").strip().splitlines()[-1:] or [""]
-    return code == 0, f"probe exit {code}: {first[0][:200]}"
+    except Exception as e:  # noqa: BLE001 - sdrf-tools missing or the probe timed out: not proof that rules is absent
+        return "unknown", f"{type(e).__name__}: {e}"
+    text = text or ""
+    first = text.strip().splitlines()[-1:] or [""]
+    why = f"probe exit {code}: {first[0][:200]}"
+    if code == 0:
+        return "available", why
+    return ("absent" if "invalid choice" in text else "unknown"), why
+
+
+def rules_state(code, text):
+    """One line the reviewer can rely on whatever the output cap cuts: COMPLETED or INCOMPLETE, and the blockers."""
+    blockers = BLOCKER_LINE.findall(text or "")
+    if code == 0:
+        return "Rules result: COMPLETED, no blocker."
+    if code == 1 and blockers:
+        return f"Rules result: COMPLETED, {len(blockers)} BLOCKER finding(s) (listed first in the output)."
+    return ("Rules result: INCOMPLETE (the check did not finish: non-zero exit without a blocker finding, or it "
+            "could not run). This is not a pass; do not waive it.")
 
 
 def run_command(cmd):
@@ -107,19 +129,24 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
         f"Active templates (from comment[sdrf template]): {', '.join(active_templates(sdrf)) or 'none declared'}",
         "",
     ]
-    rules, why = probe_rules(run)
-    for name, cmd in commands(sdrf, record, files, rules):
+    probe, why = probe_rules(run)
+    for name, cmd in commands(sdrf, record, files, probe == "available"):
         try:
             code, text = run(cmd)
         except Exception as e:  # noqa: BLE001 - a check that cannot run is a result, not a crash
             code, text = "not run", f"{type(e).__name__}: {e}"
-        if len(text) > limit:
-            text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
-        out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
-    if not rules:
-        out += ["## sdrf-tools rules (not run)", "", f"`sdrf-tools rules` is not available here ({why}); images built "
-                "before bigbio/sdrf-skills#263 lack it. The corpus rules were not run: the labelling section below covers "
-                "the label rule, and the organism part rule has to be checked by hand.", ""]
+        state = rules_state(code, text) if name == "sdrf-tools rules" else None
+        cap = limit * 4 if state else limit  # rules findings are what the reviewer must see
+        if len(text) > cap:
+            text = text[:cap] + f"\n[cut: {len(text) - cap} more characters]"
+        out += [f"## {name} (exit {code})", ""] + ([state, ""] if state else []) + ["```", text, "```", ""]
+    if probe == "absent":
+        out += ["## sdrf-tools rules (not available)", "", f"`sdrf-tools rules` is not available here ({why}); images "
+                "built before bigbio/sdrf-skills#263 lack it. The corpus rules were not run: the labelling section below "
+                "covers the label rule, and the organism part rule has to be checked by hand.", ""]
+    elif probe == "unknown":
+        out += ["## sdrf-tools rules (exit not run)", "", "Rules result: INCOMPLETE (the availability probe failed: "
+                f"{why}). This is not a pass; do not waive it.", ""]
     out.append(sdrf_identity.section(sdrf))
     try:
         cards = sdrf_patterns.check_map(sdrf_patterns.load_cards(cards_dir)[0]) if cards_dir else None
