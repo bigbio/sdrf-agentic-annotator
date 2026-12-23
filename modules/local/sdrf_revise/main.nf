@@ -16,7 +16,7 @@ agent SDRF_REVISE {
         to `revised/` and fix them there; if `samples.tsv` or `technical.tsv` is missing, write it from the SDRF
         first. If there is no `runs.tsv` and the SDRF has a column whose values differ between the runs of one
         source, write `revised/runs.tsv` from the SDRF before you rebuild, so the rebuild keeps those per-file values.
-        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
+        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports. The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt; of a large result table read only the header.
         `evidence/` is a read-only link too: save anything you download under `revised/downloads/` instead, and

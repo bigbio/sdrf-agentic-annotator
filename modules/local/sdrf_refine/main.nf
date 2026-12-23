@@ -82,7 +82,7 @@ agent SDRF_REFINE {
              confidence than one from the paper or the files.
 
         Before you finish, Step 9 of the skill and `sdrf-tools check <sdrf>` must pass on the
-        refined SDRF. `sdrf-tools check` must not report "ISSUES FOUND".
+        refined SDRF. `sdrf-tools check` must not report "ISSUES FOUND". The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
 
         Also write an evidence manifest, in the same schema, for the baseline SDRF. For each of its
         values that is not a reserved word, cite the source that supports it, or list the value

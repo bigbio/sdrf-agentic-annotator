@@ -12,7 +12,7 @@ report: deposited_runs, annotated_runs, matched_runs, fraction, missing and inve
 If the deposit cannot be read, the file has `fraction: null` and an `error`.
 <pxd>.checks.md holds the reviewer's deterministic checks (bin/sdrf_checks.py: SHA-256,
 validate-sdrf for the active templates, sdrf-tools structure/check/score/reconcile,
-convert-openms), so the review agent does not spend turns of its model on them.
+convert-openms, and sdrf-tools rules when the image has it), so the review agent does not spend turns of its model on them.
 With --pattern_cards, a finding that an sdrf-skills pattern card explains names the card, and
 <pxd>.patterns.md holds the cards that apply to this SDRF (bin/sdrf_patterns.py), for the revise agent.
 ----------------------------------------------------------------------------------------
