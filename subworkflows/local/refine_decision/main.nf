@@ -85,11 +85,7 @@ workflow REFINE_DECISION {
         }
         .mix(ch_skipped.map { s -> [s.pxd, 'n/a', 'n/a', 'skipped', 'n/a', 'n/a', 'n/a', 'n/a', 'SKIPPED'].join('\t') })
         .mix(
-            ch_pxds
-                .map { r -> tuple(r.pxd, true) }
-                .join(ch_decision.map { d -> tuple(d.pxd, true) }.mix(ch_skipped.map { s -> tuple(s.pxd, true) }), remainder: true)
-                .filter { _pxd, _listed, seen -> !seen }
-                .map { pxd, _listed, _seen -> [pxd, 'n/a', 'n/a', 'none', 'n/a', 'n/a', 'n/a', 'n/a', 'NO_SDRF'].join('\t') }
+            ch_pxds.map { r -> tuple(r.pxd, true) }.join(ch_decision.map { d -> tuple(d.pxd, true) }.mix(ch_skipped.map { s -> tuple(s.pxd, true) }), remainder: true).filter { _pxd, _listed, seen -> !seen }.map { pxd, _listed, _seen -> [pxd, 'n/a', 'n/a', 'none', 'n/a', 'n/a', 'n/a', 'n/a', 'NO_SDRF'].join('\t') }
         )
         .collectFile(
             name: 'refine_summary.tsv',
