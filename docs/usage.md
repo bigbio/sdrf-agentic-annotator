@@ -240,6 +240,25 @@ annotated corpus (`assets/corpus_index.tsv.gz`, rebuilt with `bin/build_corpus_i
 `<name>.tsv` with `accession`, `label`, `ontology`); without it the sheet uses the sdrf-pipelines caches of the
 runner image (`/opt/cache/sdrf-pipelines/ontologies`). The annotate agent starts from the sheet; the review agent does not see it.
 
+### Raw-file QC evidence
+
+Two optional sources add what the raw files show, per dataset; a dataset with no QC gets nothing and nothing fails.
+
+- `--qc_index`: a folder of `<PXD>.tsv` files, each listing that dataset's prideQC `annotations.tsv` files
+  (`bin/sdrf_qc.py`). The sheet gets the instrument, dissociation, collision energy, acquisition method and
+  suggested tolerances of the runs; the checks list the SDRF values the raw files contradict.
+- `--qc_public`: the root of the public PRIDE QC export, one folder per project with `project.json` and one
+  `<run>.mzQC` per run (`bin/sdrf_qc_design.py`). The folder `<root>/<PXD>` is staged when it has a `project.json`.
+  The sheet gets a section *Experimental design hints from the raw files (PRIDE QC, exploratory)*: runs with QC and
+  failed runs, the inferred acquisition method and MS2 resolution, per TMT/iTRAQ reagent set the reporter-positive
+  runs and the channels with and without signal (profile spectra included), precursor mass differences that match
+  an isotopic label pair (SILAC, dimethyl, tag vs no tag) apart from the other recurrent shifts, and the runs that
+  differ from the majority. The export marks this evidence as exploratory, so the sheet tells the agent to confirm
+  it against the paper and never to write a label or channel from it alone. The checks get advisory notes, which
+  never fail the review on their own, when the SDRF says label free but most runs carry reporter ions, uses
+  channels without reporter signal or more channels than carry signal, or states another acquisition method.
+  Only the design metrics of each mzQC are kept in memory, one file at a time.
+
 ### Pattern cards
 
 With `--pattern_cards true` (default), the agents get the sdrf-skills pattern cards that apply to each dataset:

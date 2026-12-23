@@ -1,6 +1,6 @@
 nextflow_process {
 
-    name "Test process SDRF_COVERAGE with prideQC files"
+    name "Test process SDRF_COVERAGE with prideQC files and the public PRIDE QC export"
     script "modules/local/sdrf_coverage/main.nf"
     process "SDRF_COVERAGE"
     tag "qc"  // fetches the PRIDE record of PXD052681 and runs sdrf-tools: needs the network and the runner container (-profile docker)
@@ -10,7 +10,7 @@ nextflow_process {
             process {
                 """
                 def qc = [file("${projectDir}/tests/data/qc/PXDQC01/1/annotations.tsv"), file("${projectDir}/tests/data/qc/PXDQC01/2/annotations.tsv"), file("${projectDir}/tests/data/qc/PXDQC01/3/annotations.tsv")] as Set
-                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"), qc: qc)
+                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"), qc: qc, qc_public: null)
                 """
             }
         }
@@ -27,7 +27,7 @@ nextflow_process {
             process {
                 """
                 def qc = [] as Set
-                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"), qc: qc)
+                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"), qc: qc, qc_public: null)
                 """
             }
         }
@@ -35,6 +35,41 @@ nextflow_process {
             assertAll(
                 { assert process.success },
                 { assert !path(process.out[0][0].checks.toString()).text.contains('Raw-file QC') }
+            )
+        }
+    }
+
+    test("the design hints are appended when the dataset has a folder in the public export") {
+        when {
+            process {
+                """
+                def qc = [] as Set
+                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"), qc: qc, qc_public: file("${projectDir}/tests/data/qc_public/PXD000001"))
+                """
+            }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out[0][0].checks.toString()).text.contains('## Raw-file design hints against the SDRF') },
+                { assert !path(process.out[0][0].checks.toString()).text.contains('Raw-file QC') }
+            )
+        }
+    }
+
+    test("no design hints without a folder in the public export") {
+        when {
+            process {
+                """
+                def qc = [] as Set
+                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"), qc: qc, qc_public: null)
+                """
+            }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert !path(process.out[0][0].checks.toString()).text.contains('PRIDE QC') }
             )
         }
     }

@@ -15,6 +15,9 @@ validate-sdrf for the active templates, sdrf-tools structure/check/score/reconci
 convert-openms, and sdrf-tools rules when the image has it), so the review agent does not spend turns of its model on them.
 With --pattern_cards, a finding that an sdrf-skills pattern card explains names the card, and
 <pxd>.patterns.md holds the cards that apply to this SDRF (bin/sdrf_patterns.py), for the revise agent.
+With --qc_index the checks end with the SDRF values the raw files contradict (bin/sdrf_qc.py); with --qc_public,
+with advisory notes where the label, plex or acquisition method disagrees with the public PRIDE QC export
+(bin/sdrf_qc_design.py), which never fail the review on their own.
 ----------------------------------------------------------------------------------------
  */
 
@@ -40,12 +43,15 @@ process SDRF_COVERAGE {
     record(
         pxd: String,
         sdrf: Path,
-        qc: Set<Path>
+        qc: Set<Path>,
+        qc_public: Path?
     )
 
     stage:
     // prideQC annotations.tsv files of the dataset (--qc_index); empty when it has none
     stageAs qc, 'qc/*/annotations.tsv'
+    // the dataset's folder of the public PRIDE QC export (--qc_public): project.json and one mzQC per run
+    stageAs qc_public, 'qc_public/*'
 
     output:
     record(
@@ -62,6 +68,8 @@ process SDRF_COVERAGE {
 
     script:
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
+    // Advisory notes from the public PRIDE QC export (--qc_public); nothing is added without it
+    def qc_design = qc_public ? "\n    printf '\\n' >> ${pxd}.checks.md; sdrf_qc_design.py compare ${qc_public} ${sdrf} >> ${pxd}.checks.md" : ''
     def cards = params.pattern_cards.toString().trim().toLowerCase() == 'true' ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''
     """
     if sdrf-tools fetch ${pxd} --no-paper --out evidence > fetch.log 2>&1; then
@@ -86,6 +94,6 @@ process SDRF_COVERAGE {
     [ -s ${pxd}.patterns.md ] || printf '## Patterns that apply to this dataset\n\nNo pattern cards were matched for this run.\n' > ${pxd}.patterns.md
     [ -s ${pxd}.checks.md ] || printf '# Deterministic checks\n\nThe checks could not run. Run them yourself.\n' > ${pxd}.checks.md
     # What the raw files show against what the SDRF says (sdrf_qc.py never fails)
-    if [ -d qc ]; then printf '\n' >> ${pxd}.checks.md; sdrf_qc.py compare qc ${sdrf} >> ${pxd}.checks.md; fi
+    if [ -d qc ]; then printf '\n' >> ${pxd}.checks.md; sdrf_qc.py compare qc ${sdrf} >> ${pxd}.checks.md; fi${qc_design}
     """
 }

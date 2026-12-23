@@ -114,6 +114,13 @@
                     "fa_icon": "fas fa-microscope",
                     "exists": true
                 },
+                "qc_public": {
+                    "type": "string",
+                    "format": "directory-path",
+                    "description": "Root of the public PRIDE QC export (`<root>/<PXD>/project.json` and one `<run>.mzQC` per run). The evidence sheet then gets exploratory experimental-design hints (reporter-ion channels, isotopic-label mass shifts, acquisition method, runs that differ from the majority), and the checks get advisory notes where the SDRF label, plex or acquisition method disagrees with them. A dataset without a project folder gets neither.",
+                    "fa_icon": "fas fa-microscope",
+                    "exists": true
+                },
                 "pattern_cards": {
                     "type": "boolean",
                     "default": true,
