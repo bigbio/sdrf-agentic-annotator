@@ -83,8 +83,7 @@ How refine mode works:
    [docs/output.md](docs/output.md)).
 
 The `--revise` option applies to the refined version: if its first review fails, `SDRF_REVISE`
-fixes it and it is re-reviewed before the gate, as in annotate mode. Refine mode revises at most
-once, whatever `--max_revise` is (unless it is `0`).
+fixes it and it is re-reviewed once before the gate, as in annotate mode.
 
 ## Review-existing mode
 
@@ -229,7 +228,7 @@ tasks (which auto-retry via `conf/base.config`):
 | Parameter               | Default | Description                                                                  |
 | ----------------------- | ------- | ---------------------------------------------------------------------------- |
 | `--exit_on_review_fail` | `false` | `true` makes the run exit non-zero when any dataset's final verdict is FAIL. |
-| `--fail_fast` | `false` | `true` stops the whole run when an agent task still fails after its retries. By default the task is skipped, logged as `Error is ignored`, and the other PXDs carry on; a PXD that was skipped before its first review has no row in `summary.tsv`. If a revise round wrote its files but its re-review was skipped, the row has the final verdict `NO_REVIEW` and `revised` `true`: the revised SDRF has no verdict, and `--exit_on_review_fail` counts it as not passed. If no PXD finishes its first review, the run fails with an error. |
+| `--fail_fast` | `false` | `true` stops the whole run when a task still fails after its retries (an agent task, or a plain step such as the prefill, the coverage check or the SDRF declarations). By default the task is skipped, logged as `Error is ignored`, and the other PXDs carry on; a PXD that was skipped before its first review has the verdicts `NO_SDRF` in `summary.tsv` (chosen `none` in `refine_summary.tsv`), which `--exit_on_review_fail` counts as not passed. If a revise round wrote its files but its re-review was skipped, the row has the final verdict `NO_REVIEW` and `revised` `true`: the revised SDRF has no verdict, and `--exit_on_review_fail` counts it as not passed. If no PXD finishes its first review, the run fails with an error. |
 
 ### Evidence sheet
 
@@ -256,25 +255,21 @@ the sheet's search settings, and writes at most 4 cards (6,000 characters):
 - revise: SDRF_COVERAGE matches the SDRF under review, and a check finding that a card explains ends with
   `(pattern card: <id>)`; the revise agent gets the checks and the cards.
 
-### Tiered models, reasoning effort and cross-family escalation
+### Models, reasoning effort and cross-family review
 
-Each stage can run a distinct model and thinking effort (`.pi/settings.json` `defaultThinkingLevel`):
+Each agent stage can run its own model and thinking effort (`.pi/settings.json` `defaultThinkingLevel`):
 
-- **Stage 1 (Producer — annotate / refine)**: `--annotate_model` (default: `--model`) and `--annotate_effort`
-- **Stage 2 (Orthogonal Reviewer — initial and post-escalation review)**: `--review_model` (default: `--model`) and `--review_effort`
-- **Stage 3 (Escalation Reviser)**: `--escalate_model` (default: `--annotate_model` or `--model`) and `--escalate_effort` for Round 1, plus `--escalate_2_model` / `--escalate_2_effort` for Round 2 when `--max_revise 2` is enabled and Round 1 still fails review.
+- **Annotate / refine**: `--annotate_model` (default: `--model`) and `--annotate_effort`
+- **Review**: `--review_model` (default: `--model`) and `--review_effort`
+- **Revise**: the annotate model (`--annotate_model`, else `--model`), at the runtime's default effort
 
-With a gateway, list every model you use in the `models.json` provider. Set `--require_cross_family_review` to abort initialisation if `--review_model` belongs to the same model family as `--annotate_model` or `--escalate_model` (preventing same-family self-review blind spots).
-
-By default only `FAIL` reviews enter `SDRF_REVISE`. To also escalate uncertain Stage-1 `PASS` outputs to `--escalate_model`:
+With a gateway, list every model you use in the `models.json` provider. Set `--require_cross_family_review` to abort initialisation if `--review_model` belongs to the same model family as `--annotate_model` (preventing same-family self-review blind spots).
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `--escalate_below_confidence` | `0.0` | Route a Stage-1 `PASS` to `SDRF_REVISE` when reviewer `confidence` is below this threshold (`0..1`, or missing). `0.0` = disabled. |
-| `--escalate_on_uncertainty` | `false` | Route a Stage-1 `PASS` to `SDRF_REVISE` when `<pxd>.evidence.json` contains a non-empty `uncertainties` array. |
-| `--require_cross_family_review` | `false` | Error at startup when `--review_model` shares a model family with `--annotate_model` or `--escalate_model`. |
+| `--require_cross_family_review` | `false` | Error at startup when `--review_model` shares a model family with `--annotate_model`. |
 
-When an already-passing Stage-1 SDRF is escalated for `low_conf` or `uncertainties`, a monotonic regression guard compares the re-reviewed Stage-3 output against Stage 1 and automatically falls back to the Stage-1 `PASS` (`fallback_initial` in `escalation_summary.tsv`) if the escalated revision fails review or regresses coverage or confidence. Honest resets of unverified guesses to `not available` are never penalised.
+Only a review that does not pass (including a PASS report that `sdrf-tools` refused) enters `SDRF_REVISE`. A regression guard keeps the first review instead of the revised one when the revision lost run coverage (see `--coverage_min`).
 
 ### Revise rounds and parallelism
 
@@ -282,7 +277,7 @@ When an already-passing Stage-1 SDRF is escalated for `low_conf` or `uncertainti
 | ---------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--revise`       | `true`  | Revise an SDRF whose review fails, then review it again. `--revise false` skips this.                                                                                                                                                                                                                                                   |
 | `--prefill`      | `true`  | Extract the facts the PRIDE record states (organism, instrument, enzymes, labels, run files) with a non-agent step and give them to the annotate agent. `false` runs the agent without them. |
-| `--max_revise`   | `1`     | Number of revise rounds, `0` to `2`. A second round only runs for SDRFs whose first revision fails its review too.                                                                                                                                                                                                                      |
+| `--max_revise`   | `1`     | Number of revise rounds, `0` or `1`. `0` skips the revise step, like `--revise false`.                                                                                                                                                                                                                                                  |
 | `--max_parallel` | `0`     | Maximum number of concurrent tasks of each process (each agent, such as `SDRF_ANNOTATE`, and `SDRF_COVERAGE`). `0` keeps the default of 10. The limit is per process, not per run: several agent processes (annotate, review, revise) can each run that many tasks at once, so lower it further to stay within a provider's rate limit. |
 
 ### Gemini free tier
@@ -357,11 +352,34 @@ image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). Both are at sdrf-skills `e1680a9`, the commit of the Dockerfile's bundle, and the image
-pinned in `conf/base.config` is built on it, so its tools have `tools/office_text` (bigbio/sdrf-skills#255) for Excel and
-Word supplements and the `sdrf-tools rules` and `qc` commands (bigbio/sdrf-skills#263, #260).
+default and the study-design paragraph). Both are at sdrf-skills `c67f277`, the commit of the Dockerfile's bundle. The image
+pinned in `conf/base.config` is still built on `e1680a9`: its tools have `tools/office_text` (bigbio/sdrf-skills#255) for Excel
+and Word supplements and the `sdrf-tools rules` and `qc` commands (bigbio/sdrf-skills#263, #260), but not yet the
+`conflict` claim field of the evidence manifest, `provenance check --require-reasons` or `sdrf-tools conflict-backfill`
+(bigbio/sdrf-skills#264 to #267). The pipeline does not call those: the agents skip the provenance step of the skill, and
+the pipeline's own provenance check does not pass `--require-reasons`. Until the image built from `c67f277` is pinned, the
+agents (annotate, revise, refine and review) resolve `skills/sdrf-annotate/references/gather-context.md` against the older
+bundle in `/opt/sdrf-skills`, which has neither §1.6 (the conflict rule ids and shape) nor the Preparation row of the source
+order, and its `schema-check` does not validate a `conflict` field or print the conflict summary the review contract reads.
+So conflict recording and the cleavage-agent source order take effect with the pin. The CI's Python tests take the sdrf-skills
+commit from the Dockerfile, so they test the `c67f277` tools, not the pinned image's.
 Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
+
+Two workflows keep these in step with sdrf-skills:
+
+1. **sdrf-skills sync** (`.github/workflows/sdrf-skills-sync.yml`, daily or by hand with a commit): when
+   sdrf-skills main has a published image (`ghcr.io/bigbio/sdrf-skills:sha-<commit>`) newer than the Dockerfile's,
+   `.github/scripts/sync_sdrf_skills.py` moves `SDRF_SKILLS_IMAGE` to it and merges each skill folder three ways
+   (the skill at the old commit, the copy here, the skill at the new commit), so the pipeline's additions are
+   kept, and opens a pull request. A change on both sides in the same place stops the job with the files to merge
+   by hand.
+2. **Runner image** (`.github/workflows/docker.yml`): after the merged change publishes `:dev`, its `pin` job
+   opens a pull request that pins the new digest in `conf/base.config` (`.github/scripts/pin_runner_image.py`).
+
+Pull requests opened with the default `GITHUB_TOKEN` do not start CI. With the repository secret `SDRF_BOT_TOKEN`
+(contents and pull-requests write) they do; without it, close and reopen the pull request. Prose that names the
+commits, in this file and `docs/output.md`, is still updated by hand.
 
 ## Agent requests
 

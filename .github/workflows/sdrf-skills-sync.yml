@@ -1,0 +1,103 @@
+# Opens a pull request that moves the runner image and the vendored skills to the latest sdrf-skills commit
+# whose image is published (ghcr.io/bigbio/sdrf-skills:sha-<commit>). The skill copies are merged three ways,
+# so the pipeline's own additions are kept; when they conflict with an upstream change, the job fails and lists
+# the files instead of opening a pull request. Once the pull request is merged, the runner image workflow builds
+# the image and opens the pull request that pins it.
+#
+# Pull requests opened with the default GITHUB_TOKEN do not start other workflows, so CI would not run on them.
+# Set the repository secret SDRF_BOT_TOKEN (a fine-grained token or GitHub App token with contents and
+# pull-requests write) to have CI run; without it, close and reopen the pull request to start CI.
+name: sdrf-skills sync
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "sdrf-skills commit (short sha of an image tag); default: the latest on main with a published image"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sdrf-skills-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'bigbio/sdrf-agentic-annotator'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.SDRF_BOT_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Clone sdrf-skills
+        run: git clone --quiet --filter=blob:none https://github.com/bigbio/sdrf-skills.git "$RUNNER_TEMP/sdrf-skills"
+      - name: Choose the commit
+        id: pick
+        env:
+          WANTED: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/sdrf-skills"
+          token=$(curl -fsS "https://ghcr.io/token?service=ghcr.io&scope=repository:bigbio/sdrf-skills:pull" | python -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+          published() {
+            curl -fsS -o /dev/null -I -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+              -H 'Accept: application/vnd.oci.image.manifest.v1+json' -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+              "https://ghcr.io/v2/bigbio/sdrf-skills/manifests/sha-$1"
+          }
+          if [ -n "$WANTED" ]; then
+            sha=$(git -C "$repo" rev-parse --short=7 "$WANTED")
+            published "$sha" || { echo "::error::ghcr.io/bigbio/sdrf-skills:sha-$sha is not published"; exit 1; }
+          else
+            # the newest of the last 20 commits on main whose image is published (the image build lags a merge)
+            sha=""
+            for c in $(git -C "$repo" log --first-parent --format=%h --abbrev=7 -20 origin/main); do
+              if published "$c"; then sha=$c; break; fi
+            done
+            [ -n "$sha" ] || { echo "::error::no published sdrf-skills image among the last 20 commits on main"; exit 1; }
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "branch=sdrf-skills-sync/$sha" >> "$GITHUB_OUTPUT"
+      - name: Skip when a pull request for this commit exists
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.SDRF_BOT_TOKEN || github.token }}
+          BRANCH: ${{ steps.pick.outputs.branch }}
+        run: |
+          n=$(gh pr list --head "$BRANCH" --state open --json number --jq length)
+          echo "exists=$([ "$n" != 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Sync
+        id: sync
+        if: steps.open.outputs.exists == 'false'
+        env:
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          set -euo pipefail
+          python .github/scripts/sync_sdrf_skills.py --skills-repo "$RUNNER_TEMP/sdrf-skills" --to "$SHA" \
+            --body "$RUNNER_TEMP/body.md" | tee "$RUNNER_TEMP/sync.log"
+          echo "changed=$(git status --porcelain | grep -q . && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Open the pull request
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SDRF_BOT_TOKEN || github.token }}
+          SHA: ${{ steps.pick.outputs.sha }}
+          BRANCH: ${{ steps.pick.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -A docker modules CHANGELOG.md
+          git commit -m "Take the sdrf-skills bundle and skills from $SHA"
+          git push --force -u origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "Take the sdrf-skills bundle and skills from $SHA" \
+            --body-file "$RUNNER_TEMP/body.md"

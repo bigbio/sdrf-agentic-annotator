@@ -12,8 +12,8 @@ review entry from the review report (a report that sdrf-tools refuses is recorde
 refine that left the SDRF unchanged gets no entry (sdrf-tools refuses it), which the task output says; a
 PASS of that content then addresses the open findings of the earlier reviews. The pipeline writes the
 record from its own parameters, not the agents: the producer model and effort are those of the agent stage
-that produced the SDRF (`producer_model`, `producer_effort`: stageModel and stageEffort of annotate, revise or
-revise_2), the reviewer's those of the review stage (`reviewer_model`, `reviewer_effort`), and the version is
+that produced the SDRF (`producer_model`, `producer_effort`: stageModel and stageEffort of annotate or
+revise), the reviewer's those of the review stage (`reviewer_model`, `reviewer_effort`), and the version is
 the pipeline's. These are the settings of conf/base.config for those stages (tests/functions/stage_config.nf.test
 keeps the two in step), not values the agent runtime reports: a user config that sets another model for an
 agent process is not seen here. `verdict` is the
