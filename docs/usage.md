@@ -363,6 +363,21 @@ pinned in `conf/base.config` is built on `16421b6`, whose skills differ from `32
 Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
 
+Two workflows keep these in step with sdrf-skills:
+
+1. **sdrf-skills sync** (`.github/workflows/sdrf-skills-sync.yml`, daily or by hand with a commit): when
+   sdrf-skills main has a published image (`ghcr.io/bigbio/sdrf-skills:sha-<commit>`) newer than the Dockerfile's,
+   `.github/scripts/sync_sdrf_skills.py` moves `SDRF_SKILLS_IMAGE` to it and merges each skill folder three ways
+   (the skill at the old commit, the copy here, the skill at the new commit), so the pipeline's additions are
+   kept, and opens a pull request. A change on both sides in the same place stops the job with the files to merge
+   by hand.
+2. **Runner image** (`.github/workflows/docker.yml`): after the merged change publishes `:dev`, its `pin` job
+   opens a pull request that pins the new digest in `conf/base.config` (`.github/scripts/pin_runner_image.py`).
+
+Pull requests opened with the default `GITHUB_TOKEN` do not start CI. With the repository secret `SDRF_BOT_TOKEN`
+(contents and pull-requests write) they do; without it, close and reopen the pull request. Prose that names the
+commits, in this file and `docs/output.md`, is still updated by hand.
+
 ## Agent requests
 
 The agents follow the bigbio/sdrf-skills workflow without overrides. The pipeline only adds what
