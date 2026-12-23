@@ -161,7 +161,7 @@ other 1.x forms (renamed columns, `TA=['C']`) are left to the agents. `sdrf-tool
 checks reports them (`legacy-format`) with an image built on sdrf-skills `sha-16421b6` or later, such as the
 image pinned in `conf/base.config` (below).
 
-The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-324ff7c`. Its
+The runner image pinned in `conf/base.config` is built on sdrf-skills `sha-e1680a9`. Its
 `sdrf-tools provenance` (bigbio/sdrf-skills#244, entry version 2 from bigbio/sdrf-skills#251) writes records
 with `schema_version` 2, which the `sdrf-tools` of an image built on sdrf-skills `sha-91cffce` refuses: it cannot
 continue or check them. To roll the runner image back, use one whose `sdrf-tools` reads version 2 (built on
