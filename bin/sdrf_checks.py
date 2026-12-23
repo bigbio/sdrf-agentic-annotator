@@ -49,8 +49,11 @@ def active_templates(sdrf):
     return names
 
 
-def commands(sdrf, record=None):
-    """(name, argv) of every check, in the order the skill lists them. Paths are absolute: the commands run in a scratch folder."""
+def commands(sdrf, record=None, files=None, rules=False):
+    """(name, argv) of every check, in the order the skill lists them. Paths are absolute: the commands run in a scratch folder.
+
+    `rules` adds `sdrf-tools rules` (the curation rules of sdrf-annotated-datasets, bigbio/sdrf-skills#263): only when
+    the image's sdrf-tools has that command, which `report` asks first."""
     s = str(Path(sdrf).resolve())
     validate = ["parse_sdrf", "validate-sdrf", "-s", s]
     for t in active_templates(sdrf):
@@ -65,7 +68,25 @@ def commands(sdrf, record=None):
     ]
     if record:
         cmds.append(("sdrf-tools reconcile", ["sdrf-tools", "reconcile", s, "--record", str(Path(record).resolve())]))
+    if rules:
+        # --offline only when the fetch failed (no record, no file list): it also stops --files being read
+        argv = ["sdrf-tools", "rules", s] + ([] if record or files else ["--offline"])
+        if record:
+            argv += ["--record", str(Path(record).resolve())]
+        if files:
+            argv += ["--files", str(Path(files).resolve())]
+        cmds.append(("sdrf-tools rules", argv))
     return cmds
+
+
+def probe_rules(run=None):
+    """(available, why) for the `rules` command of the sdrf-tools on PATH (images built before bigbio/sdrf-skills#263 lack it)."""
+    try:
+        code, text = (run or run_command)(["sdrf-tools", "rules", "--help"])
+    except Exception as e:  # noqa: BLE001 - no sdrf-tools, or it cannot start: no rules check
+        return False, f"{type(e).__name__}: {e}"
+    first = (text or "").strip().splitlines()[-1:] or [""]
+    return code == 0, f"probe exit {code}: {first[0][:200]}"
 
 
 def run_command(cmd):
@@ -86,7 +107,8 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
         f"Active templates (from comment[sdrf template]): {', '.join(active_templates(sdrf)) or 'none declared'}",
         "",
     ]
-    for name, cmd in commands(sdrf, record):
+    rules, why = probe_rules(run)
+    for name, cmd in commands(sdrf, record, files, rules):
         try:
             code, text = run(cmd)
         except Exception as e:  # noqa: BLE001 - a check that cannot run is a result, not a crash
@@ -94,6 +116,10 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
         if len(text) > limit:
             text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
         out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
+    if not rules:
+        out += ["## sdrf-tools rules (not run)", "", f"`sdrf-tools rules` is not available here ({why}); images built "
+                "before bigbio/sdrf-skills#263 lack it. The corpus rules were not run: the labelling section below covers "
+                "the label rule, and the organism part rule has to be checked by hand.", ""]
     out.append(sdrf_identity.section(sdrf))
     try:
         cards = sdrf_patterns.check_map(sdrf_patterns.load_cards(cards_dir)[0]) if cards_dir else None

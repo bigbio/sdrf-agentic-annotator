@@ -113,3 +113,32 @@ def test_the_hash_is_of_the_content_with_crlf_folded_to_lf(tmp_path):
     text = sdrf_checks.report(p, record=None, run=lambda cmd: (0, ""))
     assert hashlib.sha256(b"source name\tcomment[data file]\na\ta.raw\n").hexdigest() in text
     assert hashlib.sha256(p.read_bytes()).hexdigest() not in text
+
+
+def test_rules_runs_with_record_and_files_when_the_image_has_it(tmp_path):
+    seen = []
+
+    def runner(cmd):
+        seen.append(cmd)
+        return 0, f"ran {cmd[1]}"
+
+    text = sdrf_checks.report(write(tmp_path), record=str(tmp_path / "pride.json"), run=runner,
+                              files=str(tmp_path / "files.json"))
+    rules = [c for c in seen if c[1] == "rules" and "--help" not in c]
+    assert len(rules) == 1 and "--offline" not in rules[0]
+    assert rules[0][rules[0].index("--record") + 1].endswith("pride.json")
+    assert rules[0][rules[0].index("--files") + 1].endswith("files.json")
+    assert "## sdrf-tools rules (exit 0)" in text
+
+
+def test_an_image_without_rules_says_so_and_does_not_run_it(tmp_path):
+    seen = []
+
+    def runner(cmd):
+        seen.append(cmd)
+        return (2, "invalid choice: 'rules'") if cmd[1] == "rules" else (0, "ok")
+
+    text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
+    assert [c for c in seen if c[1] == "rules"] == [["sdrf-tools", "rules", "--help"]]
+    assert "## sdrf-tools rules (not run)" in text and "probe exit 2" in text and "by hand" in text
+    assert sdrf_checks.commands(write(tmp_path), rules=True)[-1][1][-1] == "--offline"

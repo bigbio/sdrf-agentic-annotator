@@ -70,6 +70,7 @@ Run `parse_sdrf validate-sdrf` once with all active templates together (one `-t`
 sdrf-tools structure <artifact>
 sdrf-tools check <artifact>
 sdrf-tools score <artifact>
+sdrf-tools rules <artifact> --record evidence/pride.json --files evidence/files.json   # see below
 ```
 
 If the repository tools are not importable from the target project, invoke them
@@ -79,7 +80,14 @@ from the loaded plugin:
 sdrf-tools structure <artifact>
 sdrf-tools check <artifact>
 sdrf-tools score <artifact>
+sdrf-tools rules <artifact> --record evidence/pride.json --files evidence/files.json   # see below
 ```
+
+`sdrf-tools rules` checks the curation rules of bigbio/sdrf-annotated-datasets (organism part, label), which
+are stricter than the specification. Give `--record` and `--files` only when those evidence files exist, and add
+`--offline` without the network. A rules blocker fails the review only for an SDRF meant for
+sdrf-annotated-datasets; for any other SDRF, report its findings as notes (the specification allows
+`not available` as organism part).
 
 Do not mark `deterministic_validation` as passing when required validation
 could not run.
@@ -92,7 +100,11 @@ could not run.
    label, accession, ontology family, obsolescence, and justified specificity.
 3. **Source evidence** — challenge every nontrivial biological and technical
    claim against PRIDE, publication, supplementary data, or raw-file evidence.
-   Flag per-sample values inferred only from cohort summaries.
+   Flag per-sample values inferred only from cohort summaries. If the paper has supplementary files and the
+   manifest neither lists them as a source nor says why not, open them (Excel sheets included) and report what
+   they add or contradict.
+   Do the same with linked code or data repositories (GitHub, GitLab, Zenodo and others) when a sample assignment is
+   inferred, `not available` or blocked.
    Check [coverage by file and field](references/review-contract.md#evidence-for-individual-runs) even for constant columns. Treat unsupported or contradicted acquisition, search or sample assignments as at least `important`.
 4. **File mapping** — compare every `comment[data file]` with repository files;
    look for missing, duplicate, unmatched, or non-raw files.
