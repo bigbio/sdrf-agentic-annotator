@@ -55,8 +55,10 @@ agent SDRF_REFINE {
           1. Find the paper from evidence/pride.json (references, PubMed id) and, when it is open access, read its
              full text from Europe PMC (https://www.ebi.ac.uk/europepmc/webservices/rest/<PMCID>/fullTextXML):
              the methods, the figure legends and the captions of the supplementary tables.
-          2. When the paper has no open full text, use the deposited result files and say so. Read only the head of
-             a file (`curl -s -r 0-262143 <url>`): in proteinGroups.txt or evidence.txt, `Reporter intensity N`
+          2. Always read the supplement (every sheet), the linked code and data repositories and the small
+             deposited parameter and design files (skill gather-context 1.3b-1.3d), also with an open full text.
+             When the paper has no open full text, also use the deposited result files and say so. Read only the head of
+             a large file (`curl -s -r 0-262143 <url> | head -c 262144`): in proteinGroups.txt or evidence.txt, `Reporter intensity N`
              columns mean TMT (iTRAQ for 4 or 8) with N channels, `Intensity L`/`Intensity H` columns or a
              `Labeling state` above 0 mean SILAC; mqpar.xml lists isobaricLabels and labels; an mzTab file lists
              `quantification_reagent` per assay; a FragPipe workflow with the TMT integrator on means TMT.
@@ -91,8 +93,8 @@ agent SDRF_REFINE {
         Remote-fetch policy (set by the pipeline): before downloading a remote file, read its Content-Length
         first (`curl -sI <url> | grep -i content-length`) and skip any single file larger than
         ${params.max_fetch_bytes} bytes. For MaxQuant (and other DDA) PRIDE datasets prefer the small
-        derived files -- mqpar.xml, peptides.txt, modificationSpecificPeptides.txt, evidence.txt --
-        over the full msms.txt / raw spectral files.
+        derived files -- mqpar.xml, summary.txt, parameters.txt -- and read only the head of large tables
+        such as peptides.txt or evidence.txt; never the full msms.txt or raw spectral files.
         """
 
     input:

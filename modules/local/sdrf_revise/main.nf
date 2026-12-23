@@ -18,7 +18,9 @@ agent SDRF_REVISE {
         source, write `revised/runs.tsv` from the SDRF before you rebuild, so the rebuild keeps those per-file values.
         In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
-        mqpar.xml and the small result tables, not msms.txt or raw files.
+        mqpar.xml and the small result tables, not msms.txt; of a large result table read only the header.
+        `evidence/` is a read-only link too: save anything you download under `revised/downloads/` instead, and
+        give its URL as the source `location` in the manifest, so the reviewer can fetch it again.
         """.stripIndent()
 
     input:
