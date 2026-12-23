@@ -40,6 +40,10 @@ LABEL_PAIRS = [
     ("TMT tag (tagged vs untagged)", 229.1629),
     ("TMTpro or iTRAQ 8-plex tag (tagged vs untagged)", 304.2071),
 ]
+# Pairs of heavy-label states (metabolic or chemical), as opposed to tagged vs untagged peptides
+HEAVY_LABELS = {name for name, mass in LABEL_PAIRS if mass < 20}
+HEAVY_MAJORITY = 0.75  # label-free sets show a heavy signature in at most about a third of their runs
+SDRF_HEAVY = re.compile(r"silac|dimethyl|\b(?:light|medium|heavy)\b|13c|15n|2h", re.I)
 NOT_LABELS = {"isotope-like", "adduct-like"}
 CAP = 10
 RULES = (
@@ -333,7 +337,8 @@ def sheet_markdown(data):
     if labels:
         lines += ["", "### Isotopic-label signatures", "",
                   "High-support precursor mass differences that match the mass between two label states of one peptide "
-                  "(SILAC, dimethyl, tag vs no tag). A real labelling design shows them in most runs with high support.", "",
+                  "(SILAC, dimethyl, tag vs no tag). A signature in a minority of runs is typical of label-free data; one in "
+                  "most runs, with high support, suggests labelling.", "",
                   "| signature | delta (Da) | runs | median spectra |", "|---|---|---|---|"]
         for name, (mass, n, support) in sorted(labels.items(), key=lambda kv: -kv[1][1]):
             lines.append(f"| {name} | {mass:.4f} | {n}/{len(shifted)} | {support:.0f} |")
@@ -422,6 +427,7 @@ def compare(sdrf_path, data):
             if len(channels) > most:
                 notes.append(f"comment[label] uses {len(channels)} channels, but at most {most} reporter channels carry "
                              "signal in any reagent set: check the plex.")
+    notes += _heavy_label_notes(labels, data)
     h = [c.strip().lower() for c in rows[0]]
     if "comment[data file]" in h and "comment[proteomics data acquisition method]" in h:
         i_file, i_acq = h.index("comment[data file]"), h.index("comment[proteomics data acquisition method]")
@@ -438,6 +444,27 @@ def compare(sdrf_path, data):
             notes.append(f"comment[proteomics data acquisition method] is {_nt(sdrf_value)}, but the raw files suggest "
                          f"{qc_value} (inferred) for {len(files)} file{'s' if len(files) > 1 else ''}: {_names(files)}.")
     return notes
+
+
+def _heavy_label_notes(labels, data):
+    """A heavy-label signature in most runs of an SDRF without a SILAC or dimethyl label, or none at all in the runs
+    of an SDRF that has one."""
+    shifted = len([r for r in data["runs"] if r.get("mzqc")])
+    heavy = {k: v for k, v in label_signatures(data).items() if k in HEAVY_LABELS}
+    sdrf_heavy = any(SDRF_HEAVY.search(x) for x in labels)
+    if not labels or not shifted:
+        return []
+    if not sdrf_heavy:
+        strong = [(k, v) for k, v in heavy.items() if v[1] >= 2 and v[1] >= HEAVY_MAJORITY * shifted]
+        if strong:
+            name, (mass, n, support) = max(strong, key=lambda kv: (kv[1][1], kv[1][2]))
+            return [f"comment[label] has no SILAC or dimethyl label, but the isotopic-label signature {name} "
+                    f"({mass:.4f} Da) is in {n}/{shifted} runs with QC (median {support:.0f} spectra): this suggests "
+                    "metabolic or chemical isotopic labelling; check the paper."]
+    elif not heavy and shifted >= 3:
+        return [f"comment[label] has SILAC or dimethyl labels, but no isotopic-label signature is in any of {shifted} runs "
+                "with QC: weak evidence (the shift search may miss light/heavy pairs); check the label against the paper."]
+    return []
 
 
 def checks_markdown(sdrf_path, data):

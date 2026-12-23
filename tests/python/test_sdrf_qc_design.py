@@ -235,3 +235,66 @@ def test_label_free_fixture_and_label_free_sdrf_agree(tmp_path):
     sdrf = _sdrf(tmp_path / "x.sdrf.tsv", ["NT=label free sample;AC=MS:1002038"] * 2, files=files)
     assert qd.compare(sdrf, qd.read_public(LF)) == []
     assert "No advisory note" in qd.checks_markdown(sdrf, qd.read_public(LF))
+
+
+# ---- isotopic-label signatures against the SDRF label ------------------------------------------------------
+# Fractions of runs with a heavy-label signature seen in the real export: true SILAC sets 3/3 to 12/12
+# (PXD073558 3/4), label-free sets at most 35/149, 7/20, 6/37, 5/15 and 1/2.
+
+def _shift(delta, support):
+    return {"delta_mass_da": delta, "unique_spectrum_support": support, "classification": "putative-modification",
+            "confidence": "high-support", "unimod_candidates": []}
+
+
+def _silac_project(tmp_path, n_runs, n_with, delta=6.0201, support=6613):
+    runs = [(f"run{i}.raw", "Data-dependent acquisition") for i in range(1, n_runs + 1)]
+    root = _project(tmp_path / f"s{n_runs}_{n_with}", runs)
+    for i, (f, _) in enumerate(runs):
+        _mzqc(root / (f + ".mzQC"), f, tmt=_tmt_run(positive=0, hits=(0,) * 10),
+              shifts=[_shift(delta, support)] if i < n_with else [])
+    return qd.read_public(root)
+
+
+LF_LABEL = "NT=label free sample;AC=MS:1002038"
+
+
+def _label_notes(tmp_path, data, label, n=3):
+    return [x for x in qd.compare(_sdrf(tmp_path / "x.sdrf.tsv", [label] * n), data) if "isotopic" in x]
+
+
+def test_label_free_sdrf_with_silac_signature_in_most_runs_gets_a_note(tmp_path):
+    notes = _label_notes(tmp_path, _silac_project(tmp_path, 3, 3), LF_LABEL)  # PXD074293: Arg+6 in 3/3
+    assert len(notes) == 1 and "SILAC Arg+6" in notes[0] and "3/3" in notes[0] and "6613" in notes[0]
+
+
+def test_signature_in_three_of_four_runs_is_enough(tmp_path):
+    assert _label_notes(tmp_path, _silac_project(tmp_path, 4, 3, delta=8.0142, support=751), LF_LABEL)
+
+
+def test_signature_in_a_minority_of_runs_is_label_free_noise(tmp_path):
+    for n_runs, n_with in ((149, 35), (20, 7), (15, 5), (2, 1)):
+        assert not _label_notes(tmp_path, _silac_project(tmp_path, n_runs, n_with, support=138), LF_LABEL)
+
+
+def test_signature_needs_at_least_two_runs(tmp_path):
+    assert not _label_notes(tmp_path, _silac_project(tmp_path, 1, 1), LF_LABEL)
+    assert _label_notes(tmp_path, _silac_project(tmp_path, 2, 2), LF_LABEL)
+
+
+def test_tag_signature_does_not_suggest_isotopic_labelling(tmp_path):
+    assert not _label_notes(tmp_path, _silac_project(tmp_path, 3, 3, delta=229.1629), LF_LABEL)
+
+
+def test_silac_sdrf_with_its_signature_gets_no_note(tmp_path):
+    assert not _label_notes(tmp_path, _silac_project(tmp_path, 3, 3), "NT=SILAC heavy;AC=MS:1002038")
+
+
+def test_silac_sdrf_without_any_signature_gets_a_weak_note_from_three_runs(tmp_path):
+    notes = _label_notes(tmp_path, _silac_project(tmp_path, 3, 0), "NT=SILAC heavy;AC=MS:1002038")
+    assert len(notes) == 1 and "weak" in notes[0]
+    assert not _label_notes(tmp_path, _silac_project(tmp_path, 2, 0), "NT=SILAC heavy;AC=MS:1002038")
+
+
+def test_sheet_explains_minority_versus_majority_signatures(tmp_path):
+    md = qd.sheet_markdown(_silac_project(tmp_path, 3, 3))
+    assert "minority of runs is typical of label-free data" in md

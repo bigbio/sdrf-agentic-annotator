@@ -256,7 +256,9 @@ Two optional sources add what the raw files show, per dataset; a dataset with no
   differ from the majority. The export marks this evidence as exploratory, so the sheet tells the agent to confirm
   it against the paper and never to write a label or channel from it alone. The checks get advisory notes, which
   never fail the review on their own, when the SDRF says label free but most runs carry reporter ions, uses
-  channels without reporter signal or more channels than carry signal, or states another acquisition method.
+  channels without reporter signal or more channels than carry signal, states another acquisition method,
+  has no SILAC or dimethyl label while a heavy-label signature is in at least 75% of the runs (and 2 or more), or has
+  SILAC or dimethyl labels while no run of at least 3 shows a signature (weak evidence).
   Only the design metrics of each mzQC are kept in memory, one file at a time.
 
 ### Pattern cards
