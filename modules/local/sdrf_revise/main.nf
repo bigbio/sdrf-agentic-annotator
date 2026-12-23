@@ -16,9 +16,11 @@ agent SDRF_REVISE {
         to `revised/` and fix them there; if `samples.tsv` or `technical.tsv` is missing, write it from the SDRF
         first. If there is no `runs.tsv` and the SDRF has a column whose values differ between the runs of one
         source, write `revised/runs.tsv` from the SDRF before you rebuild, so the rebuild keeps those per-file values.
-        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports.
+        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports. The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
-        mqpar.xml and the small result tables, not msms.txt or raw files.
+        mqpar.xml and the small result tables, not msms.txt; of a large result table read only the header.
+        `evidence/` is a read-only link too: save anything you download under `revised/downloads/` instead, and
+        give its URL as the source `location` in the manifest, so the reviewer can fetch it again.
         """.stripIndent()
 
     input:
@@ -59,9 +61,10 @@ agent SDRF_REVISE {
         ? "The review report ${review} passed the SDRF, but sdrf-tools refused the report itself (${refusal}), so the pipeline counts the review as failed. A refused report is usually a fault of the report (an artifact_sha256 that is not the digest of this SDRF, or a report that does not match the review-report schema), which editing the SDRF cannot fix: a new independent review checks what you hand back. Change the SDRF only where a finding in ${review} points to a real problem, keep every verified value intact, and validate once. A finding in the deterministic checks that ${review} does not raise is not a reason to change it. If nothing needs to change, copy ${sdrf} to `revised/${pxd}.sdrf.tsv` unchanged and say so in the revision report."
         : isFailTrigger
             ? "The external review ${review} failed. Fix its findings and resolve any checkable `uncertainties` in ${manifest}, then validate once."
-            : "The initial SDRF passed review and was escalated (${trigger_reason}) for targeted verification against ${review} and ${manifest}. Keep verified values intact, resolve `uncertainties` in ${manifest} (or reset unsupported guesses to `not available`), and validate once."}
+            : "The initial SDRF passed review and was escalated (${trigger_reason}) for targeted verification against ${review} and ${manifest}. Keep verified values intact, resolve `uncertainties` in ${manifest} (or reset unsupported guesses to `not available`, except characteristics[organism part]: see below), and validate once."}
     ${checks ? "The deterministic checks of ${sdrf} are in ${checks}. A finding marked `(pattern card: <id>)` has a worked example at `\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns/<id>.md`: read it before you fix that finding." : ''}
     ${patterns && params.pattern_cards.toString().trim().toLowerCase() == 'true' ? "${patterns} holds worked examples of the patterns that apply to this dataset; read it before you start. Its rows show structure only: never copy their values." : ''}
+    characteristics[organism part] is the tissue or fluid from the paper, the record or the supplement; for a cell line, its tissue of origin (`sdrf-tools cellline lookup <name>`); never `cell culture`, `cell line`, `primary cell` or the line's name. `multicellular organism` (`whole plant` for a plant) is the part for a whole organism, and `not applicable` only for bacteria, archaea, viruses, single-celled eukaryotes or a synthetic sample. If the paper, the record and the supplement all fail to give the part, never guess a tissue: leave `not available` and add `organism part: needs manual curation` to the manifest's `limitations`; the review then holds the SDRF back.
     Do not run `sdrf-tools review-gate`, `pending`, `status` or `manifest-coverage`: the pipeline's next review is the gate.
     Keep every deposited run from ${sdrf} in the single output `revised/${pxd}.sdrf.tsv`, and verify `revised/${pxd}.evidence.json` with `python3 -m json.tool revised/${pxd}.evidence.json > /dev/null`.
     Every turn is a model request and every file you read is sent again with every later request: combine independent lookups into one shell command per turn, and read a file larger than 40 KB only in the parts you need (grep, sed -n).

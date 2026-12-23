@@ -55,8 +55,10 @@ agent SDRF_REFINE {
           1. Find the paper from evidence/pride.json (references, PubMed id) and, when it is open access, read its
              full text from Europe PMC (https://www.ebi.ac.uk/europepmc/webservices/rest/<PMCID>/fullTextXML):
              the methods, the figure legends and the captions of the supplementary tables.
-          2. When the paper has no open full text, use the deposited result files and say so. Read only the head of
-             a file (`curl -s -r 0-262143 <url>`): in proteinGroups.txt or evidence.txt, `Reporter intensity N`
+          2. Always read the supplement (every sheet), the linked code and data repositories and the small
+             deposited parameter and design files (skill gather-context 1.3b-1.3d), also with an open full text.
+             When the paper has no open full text, also use the deposited result files and say so. Read only the head of
+             a large file (`curl -s -r 0-262143 <url> | head -c 262144`): in proteinGroups.txt or evidence.txt, `Reporter intensity N`
              columns mean TMT (iTRAQ for 4 or 8) with N channels, `Intensity L`/`Intensity H` columns or a
              `Labeling state` above 0 mean SILAC; mqpar.xml lists isobaricLabels and labels; an mzTab file lists
              `quantification_reagent` per assay; a FragPipe workflow with the TMT integrator on means TMT.
@@ -65,7 +67,11 @@ agent SDRF_REFINE {
              channel's sample from the paper or its supplement. Never invent a channel identity: follow the skill's
              channel-map ladder and leave an unrecoverable channel `not available`.
           4. Organism part: the tissue of origin stated in the paper; for a cell line the Cellosaurus site of
-             origin. `cell culture`, `primary cell` and `cell line` are not organism parts.
+             origin. `cell culture`, `primary cell`, `cell line` and the cell line's name are not organism parts,
+             and the part is never `not available`: `multicellular organism` (`whole plant` for plants) for a whole
+             organism, `not applicable` only for bacteria, archaea, viruses, single-celled eukaryotes or synthetic
+             samples. If no source gives the part, never guess one: keep the baseline's value and say in the
+             report that the SDRF needs manual curation.
           5. Age: the ages or age range the paper gives, as `NY`, `NM` or `NW`; a range as `40Y-60Y`. Write
              `not available` only when neither the paper nor the supplement gives one.
           6. Compared variables (diet, genotype, knockdown, treatment and dose, time point, disease state, sleep
@@ -80,7 +86,7 @@ agent SDRF_REFINE {
              confidence than one from the paper or the files.
 
         Before you finish, Step 9 of the skill and `sdrf-tools check <sdrf>` must pass on the
-        refined SDRF. `sdrf-tools check` must not report "ISSUES FOUND".
+        refined SDRF. `sdrf-tools check` must not report "ISSUES FOUND". The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
 
         Also write an evidence manifest, in the same schema, for the baseline SDRF. For each of its
         values that is not a reserved word, cite the source that supports it, or list the value
@@ -91,8 +97,8 @@ agent SDRF_REFINE {
         Remote-fetch policy (set by the pipeline): before downloading a remote file, read its Content-Length
         first (`curl -sI <url> | grep -i content-length`) and skip any single file larger than
         ${params.max_fetch_bytes} bytes. For MaxQuant (and other DDA) PRIDE datasets prefer the small
-        derived files -- mqpar.xml, peptides.txt, modificationSpecificPeptides.txt, evidence.txt --
-        over the full msms.txt / raw spectral files.
+        derived files -- mqpar.xml, summary.txt, parameters.txt -- and read only the head of large tables
+        such as peptides.txt or evidence.txt; never the full msms.txt or raw spectral files.
         """
 
     input:
