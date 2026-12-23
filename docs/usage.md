@@ -352,9 +352,17 @@ image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). Both are at sdrf-skills `e1680a9`, the commit of the Dockerfile's bundle, and the image
-pinned in `conf/base.config` is built on it, so its tools have `tools/office_text` (bigbio/sdrf-skills#255) for Excel and
-Word supplements and the `sdrf-tools rules` and `qc` commands (bigbio/sdrf-skills#263, #260).
+default and the study-design paragraph). Both are at sdrf-skills `c67f277`, the commit of the Dockerfile's bundle. The image
+pinned in `conf/base.config` is still built on `e1680a9`: its tools have `tools/office_text` (bigbio/sdrf-skills#255) for Excel
+and Word supplements and the `sdrf-tools rules` and `qc` commands (bigbio/sdrf-skills#263, #260), but not yet the
+`conflict` claim field of the evidence manifest, `provenance check --require-reasons` or `sdrf-tools conflict-backfill`
+(bigbio/sdrf-skills#264 to #267). The pipeline does not call those: the agents skip the provenance step of the skill, and
+the pipeline's own provenance check does not pass `--require-reasons`. Until the image built from `c67f277` is pinned, the
+agents (annotate, revise, refine and review) resolve `skills/sdrf-annotate/references/gather-context.md` against the older
+bundle in `/opt/sdrf-skills`, which has neither §1.6 (the conflict rule ids and shape) nor the Preparation row of the source
+order, and its `schema-check` does not validate a `conflict` field or print the conflict summary the review contract reads.
+So conflict recording and the cleavage-agent source order take effect with the pin. The CI's Python tests take the sdrf-skills
+commit from the Dockerfile, so they test the `c67f277` tools, not the pinned image's.
 Nextflow cannot load them from bigbio/sdrf-skills yet (see
 [jonasscheid/nf-agent-sdrf#1](https://github.com/jonasscheid/nf-agent-sdrf/issues/1)).
 
