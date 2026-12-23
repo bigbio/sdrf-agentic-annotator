@@ -1,0 +1,75 @@
+nextflow_function {
+
+    name "The thinking effort of each agent stage, as conf/base.config sets it"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "stageEffort"
+    tag "unit"
+
+    test("a stage without an effort gives null") {
+        when {
+            function {
+                """
+                input[0] = 'annotate'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("round 2 falls back to the round-1 effort") {
+        when {
+            params {
+                escalate_effort = 'high'
+            }
+            function {
+                """
+                input[0] = 'revise_2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'high'
+        }
+    }
+
+    test("round 2 uses its own effort when set") {
+        when {
+            params {
+                escalate_effort = 'high'
+                escalate_2_effort = 'xhigh'
+            }
+            function {
+                """
+                input[0] = 'revise_2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'xhigh'
+        }
+    }
+
+    test("the review and annotate stages use their own efforts") {
+        when {
+            params {
+                annotate_effort = 'low'
+                review_effort = 'medium'
+                escalate_effort = 'high'
+            }
+            function {
+                """
+                input[0] = 'review'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'medium'
+        }
+    }
+}

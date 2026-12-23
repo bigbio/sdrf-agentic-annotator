@@ -1,0 +1,35 @@
+nextflow_function {
+
+    name "The provenance record published next to a refine ref_sdrf"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "publishedRecord"
+    tag "unit"
+
+    test("an SDRF with <stem>.provenance.json next to it gives that record") {
+        when {
+            function {
+                """
+                input[0] = file("${projectDir}/tests/data/published/PXD000001.sdrf.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().endsWith('tests/data/published/PXD000001.provenance.json')
+        }
+    }
+
+    test("an SDRF without a record, or no SDRF, gives null") {
+        when {
+            function {
+                """
+                input[0] = file("${projectDir}/tests/data/published/PXD000002.sdrf.tsv")
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+}

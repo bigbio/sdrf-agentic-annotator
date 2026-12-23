@@ -1,16 +1,15 @@
 # Reference: finding technical values (Step 5 of sdrf-annotate)
 
-Instrument, modifications (read them out of the deposited search), cleavage agent, labels,
-acquisition method, and raw-file verification. The values go into `technical.tsv`.
+Instrument, modifications, cleavage agent, labels, acquisition method, and raw-file verification.
 
 ## Step 5: Fill Technical Metadata
 
-> The values found in this step go into `technical.tsv` (Step 3.3), one row per column.
+> Put settings supported for every affected row in `technical.tsv` (Step 3.3) and file-specific settings in `runs.tsv` (Step 3.4).
 
 ### 5.1 Instrument
 ```text
 searchClasses(query="Q Exactive", ontologyId="ms")
-Format in SDRF: AC=MS:1001911;NT=Q Exactive
+Format in SDRF: NT=Q Exactive;AC=MS:1001911
 ```
 
 The label must be the OLS label of the accession: `Q Exactive` is MS:1001911,
@@ -24,7 +23,16 @@ accession: MS:1001910's official label is `Orbitrap Elite`, so
 `NT=LTQ Orbitrap Elite;AC=MS:1001910` warns even though the accession is real.
 Write the OLS label of the accession you mean (check it in OLS, not from memory).
 
+For hybrid instruments, verify the installed system separately from the controller label and the analyzer used at each MS level. Check the reference m/z when comparing resolving powers.
+
 ### 5.2 Modifications — CRITICAL
+
+First check what `comment[modification parameters]` describes in the selected template.
+
+- For `ms-proteomics`, use the search settings in §5.2.1.
+- For `top-down`, record modifications known or expected in the sample, with evidence for their scope. An observed modification can support a sample annotation without establishing a fixed or variable search setting. An intact protein can carry modifications even when the search specifies no fixed modification.
+- For `targeted-proteomics`, include the documented heavy label of the spike-in standards here and check the study sample's own label separately (§5.4).
+
 Use EXACT UNIMOD accessions. Common setup:
 ```text
 Column 1: NT=Carbamidomethyl;AC=UNIMOD:4;TA=C;MT=Fixed
@@ -34,14 +42,13 @@ Column 3: NT=Acetyl;AC=UNIMOD:1;PP=Protein N-term;MT=Variable
 **Double-check**: UNIMOD:1 = Acetyl, UNIMOD:21 = Phospho. Most common swap!
 For TMT: UNIMOD:737 (TMT6/10/11plex) or UNIMOD:2016 (TMTpro 16/18plex)
 
-#### 5.2.1 Read the modifications out of the deposited search — do not infer them
-`comment[modification parameters]` describes **what the search actually did**, so derive
-it from the deposited search files. Paper Methods, PRIDE's `modifications` field (often
-"No PTMs are included in the dataset" while the search used several), and reasoning from
-the protocol are all downstream of it. Precedence: **deposited search settings > paper
-Methods > PRIDE fields**. Open the search files *before* writing the columns — the same
-files you open for the channel→sample map (Step 1.1) carry the modifications, so read
-both out in one pass.
+#### 5.2.1 Read configured modifications and tolerances from the deposited search
+
+Open the deposited search files before writing the columns. They often contain both the channel-to-sample map (Step 1.1) and the search parameters. PRIDE can report "No PTMs are included in the dataset" even when the search used several.
+
+Map each configuration or parameter export to the experiments and runs it covers. For tolerances, check the search stage (first or main), analyzer, units and scope of any optimization. Verify implicit units against the exporting software version.
+
+Prefer the applicable deposited setting when the manuscript disagrees and cite both. Use Methods to fill a gap only for the same workflow and when consistent with the deposit. If results contradict the paper without revealing the configured value, document the conflict and leave the value unavailable where allowed. Measured errors, software defaults and observed PTMs alone cannot establish search tolerances or fixed and variable modification roles.
 
 **Run the reader, do not write a parser.** Download the small search file (they are KB, not
 GB - except PD, below) and run:
@@ -71,8 +78,9 @@ The table below is where each engine keeps them, for a file the reader does not 
 | Spectronaut / SpectroMine | `*_ExperimentSetupOverview_*.txt` (BGS/Biognosys export), `*_AnalysisLog.txt`; `.psar` / exported settings (UTF-16 strings) | `Pulsar Search\Modifications` block: `Fixed Modifications::` / `Variable Modifications: :` (same `Name (residues)` spelling as MaxQuant) |
 
 **Proteome Discoverer `.msf` — read it, never download a multi-GB one.** `.msf`/`.pdResult` are SQLite
-databases and routinely multi-GB (10.5 GB in the case below). A small one (tens of MB):
-download it and run `sdrf-tools search-params`. A large one: read it with HTTP
+databases and routinely multi-GB (10.5 GB in the case below). Open one only on the gather-context 1.3d trigger
+for parameters inside binary result files (modifications or tolerances only from prose, an unclear position or
+label, or paper and archive disagreeing). A small one (tens of MB): download it and run `sdrf-tools search-params`. A large one: read it with HTTP
 byte-range requests over the SQLite pages, the same way you range-read a ZIP central
 directory. The `Workflows` table stores each processing node's XML, which names every
 modification verbatim with its purpose, its UNIMOD id and its target:
@@ -83,8 +91,7 @@ modification verbatim with its purpose, its UNIMOD id and its target:
 | `DynamicModification` | `MT=Variable`, residue → `TA=` |
 | any `…TerminalModification` (e.g. `StaticTerminalModification`) | same `Fixed`/`Variable` split, terminus → `PP=`, **never** `TA=` |
 
-`UnimodAccession="4"` → `AC=UNIMOD:4`. The node XML also carries `CleavageReagent`
-(→ `comment[cleavage agent details]`), so one read yields both.
+`UnimodAccession="4"` → `AC=UNIMOD:4`. The node XML also carries `CleavageReagent`. Check the physical digestion separately (§5.3).
 
 *Worked example (PXD048052)*: the paper was closed (abstract only), and the producer
 reasoned that the "microHOLD" single-cell protocol skips reduction/alkylation, so it
@@ -114,7 +121,8 @@ did not happen and contradicts the search you just read.
   `Fixed` merely because the wet-lab reagent is unstated (§5.2.1, PXD048052).
   Silence about the prep is not evidence of no alkylation. When the deposited
   search params and the paper's Methods disagree, the search params win
-  (precedence: raw > Methods > PRIDE).
+  (search settings: deposited parameter file > paper Methods > PRIDE data-processing protocol >
+  PRIDE fields; see Weighing the sources in gather-context.md).
 - **Cell-line identity is a research task, not a lookup.** Pierce HeLa digest
   standard is **HeLa S3** (`CVCL_0058`), not parental HeLa (`CVCL_0030`);
   ATCC-purchased Jurkat is the **E6-1 clone** (`CVCL_0367`), not the naive
@@ -126,6 +134,9 @@ did not happen and contradicts the search you just read.
   (e.g. not an oocyte's IVM state) — the obvious-looking column is the wrong one.
 
 ### 5.3 Cleavage agent
+
+Use preparation evidence for `comment[cleavage agent details]`. For example, an unspecific search on endogenous peptides can accompany a protocol with no digestion. Record the search rule separately when it differs from the preparation.
+
 ```text
 searchClasses(query="Trypsin", ontologyId="ms")
 Format: NT=Trypsin;AC=MS:1001251
@@ -135,6 +146,8 @@ Format: NT=Trypsin;AC=MS:1001251
 - Label-free: `label free sample`
 - TMT: `TMT126`, `TMT127N`, `TMT127C`, etc. (one row per channel per file)
 - SILAC: `SILAC light`, `SILAC heavy`
+
+For targeted assays, check whether the study analytes were labeled or heavy peptides were added as standards. A heavy mass shift alone cannot distinguish these designs. When reporting quantitative output, verify the run or channel identifiers and measured quantities in the deposited export.
 
 ### 5.5 Acquisition method (PRIDE-first — required)
 Column: `comment[proteomics data acquisition method]`
@@ -163,16 +176,14 @@ fail validation. Note that `sdrf-tools contract -t dia-acquisition` still prints
 NT/AC form for this column, so the contract and the template disagree; the value
 validator is what fails, so follow it.
 
-### 5.6 Verify technical metadata with raw file analysis (recommended)
-If the dataset has raw files available (PRIDE or local), recommend using **techsdrf**
-to verify and refine the technical metadata filled in Steps 5.1–5.5:
-```text
-Run `techrefine.md` PXD###### to verify instrument, tolerances, modifications,
-and DDA/DIA classification directly from the raw MS files.
-```
-techsdrf can detect discrepancies between what's declared in the paper/PRIDE and
-what's actually in the raw data — especially for instrument model specificity,
-mass tolerances, and undeclared or incorrect modifications.
+### 5.6 Verify acquisition values by file
+
+Map each claimed value to the exact deposited filename. Native headers, embedded methods, scan records or a deposited run log can establish coverage without full RAW conversion. A documented mapping from files to a shared method can support its common settings. Check for changes across batches and fractions, even when the filenames share a prefix.
+
+- **Date.** Use the acquisition timestamp or a run-specific log. Check what a vendor creation time represents and retain its field name and time zone when known. Filename prefixes, upload dates and search import timestamps can refer to other events.
+- **Method.** Check active scan events and overrides, including stepped collision energy, isolation width and resolving power. Distinguish programmed values from observations in executed scans. A method name alone can miss overrides.
+
+For optional RAW analysis with `techsdrf`, see [techrefine.md](techrefine.md). Record the files each source covers and any gaps in the evidence manifest (Step 9.5).
 
 **Bruker timsTOF / diaPASEF — the DIA windows are readable without any of that.**
 `analysis.tdf` inside a `.d` archive is a SQLite database, so one member of the ZIP

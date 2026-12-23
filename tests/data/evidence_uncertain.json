@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "uncertainties": [
+    {
+      "column": "characteristics[age]",
+      "reason": "Supplementary Table S1 lists donor ages by alias; sample-to-alias join needs checking.",
+      "candidate_sources": "Table_S1.xlsx"
+    }
+  ]
+}

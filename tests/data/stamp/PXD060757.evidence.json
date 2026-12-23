@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "artifact": "PXD060757.sdrf.tsv",
+  "artifact_sha256": "2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5",
+  "dataset": "PXD060757",
+  "sources": [
+    {
+      "id": "pride",
+      "kind": "repository",
+      "location": "https://www.ebi.ac.uk/pride/archive/projects/PXD060757"
+    }
+  ],
+  "claims": [
+    {
+      "location": "characteristics[organism], all rows",
+      "value": "Homo sapiens",
+      "source_ids": [
+        "pride"
+      ],
+      "evidence": "The PRIDE record names Homo sapiens as the organism"
+    }
+  ],
+  "limitations": []
+}

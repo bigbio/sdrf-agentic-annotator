@@ -1,0 +1,23 @@
+nextflow_process {
+
+    name "Test process SDRF_PATTERNS"
+    script "modules/local/sdrf_patterns/main.nf"
+    process "SDRF_PATTERNS"
+    tag "patterns"  // fetches the PRIDE record of PXD052681 and reads the cards of the runner image: needs the network and the runner container (-profile docker)
+
+    test("writes the pattern cards that apply to the baseline") {
+        when {
+            process {
+                """
+                input[0] = record(pxd: 'PXD052681', sdrf: file("${projectDir}/tests/data/qc/PXD052681.sdrf.tsv"))
+                """
+            }
+        }
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out[0][0].patterns.toString()).text.startsWith('## Patterns that apply to this dataset') }
+            )
+        }
+    }
+}

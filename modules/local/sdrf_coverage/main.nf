@@ -12,7 +12,9 @@ report: deposited_runs, annotated_runs, matched_runs, fraction, missing and inve
 If the deposit cannot be read, the file has `fraction: null` and an `error`.
 <pxd>.checks.md holds the reviewer's deterministic checks (bin/sdrf_checks.py: SHA-256,
 validate-sdrf for the active templates, sdrf-tools structure/check/score/reconcile,
-convert-openms), so the review agent does not spend turns of its model on them.
+convert-openms, and sdrf-tools rules when the image has it), so the review agent does not spend turns of its model on them.
+With --pattern_cards, a finding that an sdrf-skills pattern card explains names the card, and
+<pxd>.patterns.md holds the cards that apply to this SDRF (bin/sdrf_patterns.py), for the revise agent.
 ----------------------------------------------------------------------------------------
  */
 
@@ -49,6 +51,7 @@ process SDRF_COVERAGE {
         pxd: pxd,
         coverage: file("${pxd}.coverage.json"),
         checks: file("${pxd}.checks.md"),
+        patterns: file("${pxd}.patterns.md"),
     )
 
     topic:
@@ -58,6 +61,7 @@ process SDRF_COVERAGE {
 
     script:
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
+    def cards = params.pattern_cards.toString().trim().toLowerCase() == 'true' ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''
     """
     if sdrf-tools fetch ${pxd} --no-paper --out evidence > fetch.log 2>&1; then
         # checks v2 (absolute paths). runs inside a zip of the deposit count as deposited runs (bin/archive_runs.py)
@@ -66,13 +70,19 @@ process SDRF_COVERAGE {
         sdrf-tools audit-existing ${sdrf} --runs evidence/files.json --json > audit.json || [ \$? -eq 1 ]
         jq '.coverage // {fraction: null, error: ([.findings[] | select(.code | IN("empty", "no_data_file_column")) | .summary] | join("; "))}' \\
             audit.json > ${pxd}.coverage.json
-        sdrf_checks.py ${sdrf} ${pxd}.checks.md --record evidence/pride.json --files evidence/files.json > checks.log 2>&1 || true
+        sdrf_checks.py ${sdrf} ${pxd}.checks.md --record evidence/pride.json --files evidence/files.json ${cards} > checks.log 2>&1 || true
+        PATTERN_INPUTS="--record evidence/pride.json --files evidence/files.json"
     else
         cat fetch.log >&2
         [ ${task.attempt} -gt 3 ] || exit 2
         jq -n --rawfile log fetch.log '{fraction: null, error: \$log}' > ${pxd}.coverage.json
-        sdrf_checks.py ${sdrf} ${pxd}.checks.md > checks.log 2>&1 || true
+        sdrf_checks.py ${sdrf} ${pxd}.checks.md ${cards} > checks.log 2>&1 || true
+        PATTERN_INPUTS=""
     fi
+    if [ -n '${cards}' ]; then
+        sdrf_patterns.py ${cards} --sdrf ${sdrf} \$PATTERN_INPUTS --out ${pxd}.patterns.md > patterns.log 2>&1 || true
+    fi
+    [ -s ${pxd}.patterns.md ] || printf '## Patterns that apply to this dataset\n\nNo pattern cards were matched for this run.\n' > ${pxd}.patterns.md
     [ -s ${pxd}.checks.md ] || printf '# Deterministic checks\n\nThe checks could not run. Run them yourself.\n' > ${pxd}.checks.md
     # What the raw files show against what the SDRF says (sdrf_qc.py never fails)
     if [ -d qc ]; then printf '\n' >> ${pxd}.checks.md; sdrf_qc.py compare qc ${sdrf} >> ${pxd}.checks.md; fi

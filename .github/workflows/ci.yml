@@ -69,6 +69,37 @@ jobs:
           nextflow secrets set LLM_KEY dummy
           nf-core pipelines lint --dir .
 
+  pytest:
+    name: Python tests
+    # bin/ helpers, and the pattern cards of the sdrf-skills commit the runner image pins against the checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check out the pinned sdrf-skills bundle
+        run: |
+          SHA=$(sed -n 's/^ARG SDRF_SKILLS_IMAGE=.*:sha-\([0-9a-f]*\)$/\1/p' docker/Dockerfile)
+          test -n "$SHA"
+          git clone --quiet --filter=blob:none https://github.com/bigbio/sdrf-skills.git sdrf-skills
+          git -C sdrf-skills checkout --quiet "$SHA"
+      - name: Install
+        run: |
+          pip install pytest pyyaml requests "sdrf-pipelines>=2.0.0"
+          # sdrf-tools of the pinned commit, for the provenance CLI tests (its tools/provenance.py is stdlib only)
+          pip install --no-deps ./sdrf-skills
+      - name: Run pytest
+        env:
+          REQUIRE_SDRF_PROVENANCE: "1"
+          PATTERN_CARDS_DIR: sdrf-skills/skills/sdrf-annotate/references/patterns
+          PYTHONPATH: bin:sdrf-skills
+        run: |
+          test -d "$PATTERN_CARDS_DIR" || echo "::warning::the pinned sdrf-skills commit has no pattern cards; the card tests are skipped"
+          python -m pytest -q tests/python
+
   unit:
     name: Unit tests
     # Samplesheet parsing and the summary and refine-gate channel logic.
@@ -92,6 +123,30 @@ jobs:
         run: |
           nextflow secrets set LLM_KEY dummy
           nf-test test --tag unit --verbose
+
+  container:
+    name: Container tests
+    # The plain processes that run in the runner image (the stamp step, the provenance record and its check),
+    # with -profile docker. No agents run, so no API key is needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: nf-core/setup-nextflow@v2
+        with:
+          version: ${{ env.NXF_VER }}
+      - uses: nf-core/setup-nf-test@v1
+        with:
+          version: ${{ env.NFT_VER }}
+      - name: Run nf-test container tests
+        run: |
+          nextflow secrets set LLM_KEY dummy
+          nf-test test --tag container --profile=+docker --verbose
 
   test:
     name: Pipeline test

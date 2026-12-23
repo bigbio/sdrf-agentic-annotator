@@ -1,0 +1,419 @@
+nextflow_function {
+
+    name "Delete the provenance record of an earlier run where this run publishes none"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "retireStaleRecord"
+    tag "unit"
+
+    test("an earlier record in final/ is deleted, the files next to it are kept") {
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000001/final")
+                dir.mkdirs()
+                dir.resolve('PXD000001.provenance.json').text = '{"entries": []}'
+                dir.resolve('PXD000001.sdrf.tsv').text = 'source name\\n'
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000001/final/PXD000001.provenance.json'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == true
+            assert !path("${outputDir}/out/PXD000001/final/PXD000001.provenance.json").exists()
+            assert path("${outputDir}/out/PXD000001/final/PXD000001.sdrf.tsv").exists()
+        }
+    }
+
+    test("nothing to delete, or no output directory") {
+        when {
+            function {
+                """
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000002/final/PXD000002.provenance.json'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+        }
+    }
+
+    // The published record of a samplesheet ref_sdrf (here <outdir>/<PXD>/<PXD>.provenance.json next to a ref_sdrf in
+    // the output directory, reached through a symbolic link) is the user's input, not an earlier run's output: it is
+    // kept, with a warning, whatever this run publishes next to it
+    test("the record of a ref_sdrf of this run is kept") {
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/real/PXD000006")
+                dir.mkdirs()
+                dir.resolve('PXD000006.sdrf.tsv').text = 'source name\\n'
+                dir.resolve('PXD000006.provenance.json').text = '{"entries": []}'
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/out"), java.nio.file.Paths.get("${outputDir}/real"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000006/PXD000006.provenance.json'
+                input[2] = ['/no/such/file.sdrf.tsv', "${outputDir}/real/PXD000006/PXD000006.sdrf.tsv"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/real/PXD000006/PXD000006.provenance.json").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('belongs to an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    test("the final/ folder of an earlier run is deleted with its files") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000003/final")
+                dir.mkdirs()
+                dir.resolve('PXD000003.sdrf.tsv').text = 'source name\\n'
+                dir.resolve('PXD000003.provenance.json').text = '{"entries": []}'
+                file("${outputDir}/out/PXD000003/PXD000003.review.json").text = '{}'
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000003/final'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == true
+            assert !path("${outputDir}/out/PXD000003/final").exists()
+            assert path("${outputDir}/out/PXD000003/PXD000003.review.json").exists()
+        }
+    }
+
+    // A final/ folder that holds an input of this run (a samplesheet ref_sdrf, here through a symbolic link to the
+    // output directory) is the user's file, not an earlier run's output: it is kept
+    test("a final/ folder that holds an input of this run is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/real/PXD000005/final")
+                dir.mkdirs()
+                dir.resolve('PXD000005.sdrf.tsv').text = 'source name\\n'
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/out"), java.nio.file.Paths.get("${outputDir}/real"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000005/final'
+                input[2] = ['/no/such/file.sdrf.tsv', "${outputDir}/real/PXD000005/final/PXD000005.sdrf.tsv"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/real/PXD000005/final/PXD000005.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // A ref_sdrf that is a symbolic link inside final/ to a file elsewhere: deleting final/ would delete the link,
+    // the path the samplesheet names, so the folder is kept
+    test("a final/ folder that holds a linked ref_sdrf is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def ext = file("${outputDir}/ext")
+                ext.mkdirs()
+                ext.resolve('PXD000007.sdrf.tsv').text = 'source name\\n'
+                def dir = file("${outputDir}/out/PXD000007/final")
+                dir.mkdirs()
+                java.nio.file.Files.createSymbolicLink(dir.resolve('PXD000007.sdrf.tsv'), ext.resolve('PXD000007.sdrf.tsv'))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000007/final'
+                input[2] = ["${outputDir}/out/PXD000007/final/PXD000007.sdrf.tsv"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert java.nio.file.Files.isSymbolicLink(java.nio.file.Paths.get("${outputDir}/out/PXD000007/final/PXD000007.sdrf.tsv"))
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // review-existing mode reads <ref_dir>/<PXD>.sdrf.tsv: when that file links to the SDRF in an earlier final/,
+    // deleting final/ would delete the SDRF the samplesheet still reads, so the folder is kept
+    test("a final/ folder that a file of a ref_dir links into is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000008/final")
+                dir.mkdirs()
+                dir.resolve('PXD000008.sdrf.tsv').text = 'source name\\n'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('PXD000008.sdrf.tsv'), dir.resolve('PXD000008.sdrf.tsv'))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000008/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000008/final/PXD000008.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // A ref_dir given as a symbolic link: its entries are read from the folder it links to, so a link in it into
+    // final/ still keeps final/
+    test("a final/ folder that a file of a linked ref_dir links into is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000010/final")
+                dir.mkdirs()
+                dir.resolve('PXD000010.sdrf.tsv').text = 'source name\\n'
+                def ref = file("${outputDir}/refreal")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('PXD000010.sdrf.tsv'), dir.resolve('PXD000010.sdrf.tsv'))
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/ref"), java.nio.file.Paths.get("${outputDir}/refreal"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000010/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000010/final/PXD000010.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // A folder in the ref_dir that is a symbolic link (ref_dir/evidence -> elsewhere): a link in that folder into
+    // final/ keeps final/ too
+    test("a final/ folder that a file in a linked folder of a ref_dir links into is kept") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000012/final")
+                dir.mkdirs()
+                dir.resolve('PXD000012.sdrf.tsv').text = 'source name\\n'
+                def archive = file("${outputDir}/archive/evidence")
+                archive.mkdirs()
+                java.nio.file.Files.createSymbolicLink(archive.resolve('input.tsv'), dir.resolve('PXD000012.sdrf.tsv'))
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('evidence'), archive)
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000012/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000012/final/PXD000012.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('holds an input of this run') && !log.contains('Deleted ')
+        }
+    }
+
+    // Linked folders that form a loop cannot be read in full: the candidate is kept, with the reason
+    test("a ref_dir with a loop of linked folders keeps the candidate") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000013/final")
+                dir.mkdirs()
+                dir.resolve('PXD000013.sdrf.tsv').text = 'source name\\n'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                java.nio.file.Files.createSymbolicLink(ref.resolve('loop'), ref)
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000013/final'
+                input[2] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000013/final/PXD000013.sdrf.tsv").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('cannot tell whether') && log.contains('could not be read in full')
+        }
+    }
+
+    // A ref_dir with more entries than inputEntries reads is reported as incomplete, so inputOf keeps the candidate
+    test("a ref_dir read only in part is reported") {
+        function "inputEntries"
+        when {
+            function {
+                """
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ['a', 'b', 'c'].each { n -> ref.resolve(n).text = n }
+                input[0] = ref
+                input[1] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problem == 'it has more than 2 entries'
+        }
+    }
+
+    test("a ref_dir read in full lists its entries under the samplesheet path") {
+        function "inputEntries"
+        when {
+            function {
+                """
+                def ref = file("${outputDir}/refreal")
+                ref.mkdirs()
+                ref.resolve('a.sdrf.tsv').text = 'a'
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/ref"), java.nio.file.Paths.get("${outputDir}/refreal"))
+                input[0] = file("${outputDir}/ref")
+                input[1] = 10
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problem == null
+            def paths = function.result.paths.collect { q -> q.toString() }
+            assert paths.any { q -> q.endsWith('/ref/a.sdrf.tsv') }
+            assert paths.any { q -> q.endsWith('/refreal/a.sdrf.tsv') }
+        }
+    }
+
+    test("a ref_dir with exactly the limit of entries is read in full") {
+        function "inputEntries"
+        when {
+            function {
+                """
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ['a', 'b', 'c'].each { n -> ref.resolve(n).text = n }
+                input[0] = ref
+                input[1] = 3
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.problem == null
+        }
+    }
+
+    // A ref_dir that cannot be read in full keeps the candidate: inputOf reports the problem, not a match
+    test("a ref_dir read only in part keeps the candidate") {
+        function "inputOf"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000011/final")
+                dir.mkdirs()
+                dir.resolve('PXD000011.sdrf.tsv').text = 'x'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ['a', 'b', 'c'].each { n -> ref.resolve(n).text = n }
+                input[0] = dir
+                input[1] = ["${outputDir}/ref"]
+                input[2] = 2
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.input.endsWith('/ref')
+            assert function.result.problem == 'it has more than 2 entries'
+        }
+    }
+
+    test("a ref_dir that does not hold the candidate is no match") {
+        function "inputOf"
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000012/final")
+                dir.mkdirs()
+                dir.resolve('PXD000012.sdrf.tsv').text = 'x'
+                def ref = file("${outputDir}/ref")
+                ref.mkdirs()
+                ref.resolve('a').text = 'a'
+                input[0] = dir
+                input[1] = ["${outputDir}/ref"]
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    // A PXD folder in the output directory that links elsewhere: this run cannot tell that it published what lies
+    // there, so nothing is deleted
+    test("a final/ folder outside the output directory is not deleted") {
+        function "retireStaleFolder"
+        when {
+            function {
+                """
+                def ext = file("${outputDir}/elsewhere/final")
+                ext.mkdirs()
+                ext.resolve('keep.txt').text = 'x'
+                file("${outputDir}/out").mkdirs()
+                java.nio.file.Files.createSymbolicLink(java.nio.file.Paths.get("${outputDir}/out/PXD000009"), java.nio.file.Paths.get("${outputDir}/elsewhere"))
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000009/final'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/elsewhere/final/keep.txt").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('outside the output directory') && !log.contains('Deleted ')
+        }
+    }
+
+    // A deletion that fails is reported, not logged as done: File.delete() refuses a folder that is not empty
+    test("a record that cannot be deleted is kept and reported") {
+        when {
+            function {
+                """
+                def dir = file("${outputDir}/out/PXD000004/final/PXD000004.provenance.json")
+                dir.mkdirs()
+                dir.resolve('x').text = 'x'
+                input[0] = "${outputDir}/out"
+                input[1] = 'PXD000004/final/PXD000004.provenance.json'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == false
+            assert path("${outputDir}/out/PXD000004/final/PXD000004.provenance.json").exists()
+            def log = new File("${outputDir}/../meta/nextflow.log").text
+            assert log.contains('Could not delete') && !log.contains('Deleted ')
+        }
+    }
+}

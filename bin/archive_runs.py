@@ -8,7 +8,9 @@ annotate agent cannot see the runs and the coverage precheck calls every run in 
 the zip's central directory with HTTP range requests (a few kB to a few MB; ZIP64 included) and rewrites
 files.json in place: `files` lists the runs inside each zip instead of the zip (Bruker .d and Waters .raw folders
 as one run each), `deposited_files` keeps the original list and `archives` records each zip's url and run count,
-or the error when it could not be read. A deposit without zip files is left untouched. Exits 0 in every case.
+or the error when it could not be read. Archives that fail are tried again in up to three later rounds (after 1, 3
+and 5 minutes), since the PRIDE FTP server refuses bursts of requests. A deposit without zip files is left
+untouched. Exits 0 in every case.
 """
 import json
 import struct
@@ -96,7 +98,20 @@ def http_opener(url, tries=3):
     return read, size
 
 
-def expand(files_json, opener=http_opener):
+def _list(url, opener):
+    """(entry count, runs) of the zip at url; raises on any failure."""
+    if not url:
+        raise ValueError("no url")
+    read, size = opener(url)
+    names = zip_names(read, size)
+    return len(names), run_members(names)
+
+
+def expand(files_json, opener=http_opener, waits=(), sleep=time.sleep):
+    """Rewrite files_json with the runs inside its zips. An archive that cannot be read is tried again in one more
+    round per entry of `waits`, after sleeping that many seconds: ftp.pride.ebi.ac.uk refuses connections, or
+    answers with a truncated tail, when a deposit has hundreds of zips, and these failures pass within minutes.
+    The rounds stop as soon as every archive is listed."""
     with open(files_json) as fh:
         listing = json.load(fh)
     deposited = listing.get("files") or []
@@ -104,21 +119,32 @@ def expand(files_json, opener=http_opener):
     if not zips:
         return listing
     urls = listing.get("urls") or {}
+    listed, errors = {}, {}
+    pending = list(zips)
+    for wait in (None, *waits):
+        if wait is not None:
+            if not pending:
+                break
+            sleep(wait)
+        failed = []
+        for name in pending:
+            try:
+                listed[name] = _list(urls.get(name), opener)
+                errors.pop(name, None)
+            except Exception as e:  # keep the zip itself; the agent can still look inside
+                errors[name] = f"{type(e).__name__}: {e}"[:300]
+                failed.append(name)
+        pending = failed
     files, archives = [], {}
     for name in deposited:
         if name not in zips:
             files.append(name)
-            continue
-        try:
-            if not urls.get(name):
-                raise ValueError("no url")
-            read, size = opener(urls[name])
-            names = zip_names(read, size)
-            runs = run_members(names)
-            archives[name] = {"url": urls[name], "entries": len(names), "runs": len(runs)}
+        elif name in listed:
+            entries, runs = listed[name]
+            archives[name] = {"url": urls[name], "entries": entries, "runs": len(runs)}
             files.extend(runs or [name])
-        except Exception as e:  # keep the zip itself; the agent can still look inside
-            archives[name] = {"url": urls.get(name), "error": f"{type(e).__name__}: {e}"[:300]}
+        else:
+            archives[name] = {"url": urls.get(name), "error": errors[name]}
             files.append(name)
     listing.update(files=files, deposited_files=deposited, archives=archives)
     with open(files_json, "w") as fh:
@@ -126,9 +152,13 @@ def expand(files_json, opener=http_opener):
     return listing
 
 
+# Waits (seconds) before the extra rounds over archives that could not be read, when run as a script.
+RETRY_WAITS = (60, 180, 300)
+
+
 if __name__ == "__main__":
     try:
-        out = expand(sys.argv[1])
+        out = expand(sys.argv[1], waits=RETRY_WAITS)
         print(f"{sys.argv[1]}: {len(out.get('files') or [])} run files; archives: {out.get('archives', {})}")
     except Exception as e:
         print(f"archive listing skipped: {type(e).__name__}: {e}")

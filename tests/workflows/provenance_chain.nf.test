@@ -1,0 +1,56 @@
+nextflow_workflow {
+
+    name "An annotated SDRF with CR line endings gets a provenance record that passes the check"
+    script "tests/workflows/provenance_chain.nf"
+    workflow "PROVENANCE_CHAIN"
+    tag "container"  // runs sdrf-tools and parse_sdrf in the processes: needs the runner container (-profile docker)
+
+    // An sdrf-tools before sdrf-skills sha-16421b6 cannot diff an SDRF whose rows end in a lone CR, so the stamp entry (`--diff-from` the reviewed
+    // SDRF) used to fail and the PXD ended `failed`. LF_LINE_ENDINGS gives the SDRF LF line endings before its
+    // review, and DECLARE_V2 raises its v1.1.0 declarations: the review report here is of the LF content with
+    // v2.0.0 declarations, as the review agent would write it.
+    test("a CR-only annotated SDRF is stamped and its provenance check passes") {
+
+        when {
+            workflow {
+                """
+                def data = "${projectDir}/tests/data/stamp"
+                def cr = file("${outputDir}/annotate/PXD060757.sdrf.tsv")
+                cr.parent.mkdirs()
+                cr.text = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\n', '\\r')
+                // The content the review sees: the fixture's version and core template at v2.0.0
+                def declared = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\tv1.1.0\\t', '\\tv2.0.0\\t').replace('NT=ms-proteomics;VV=v1.1.0', 'NT=ms-proteomics;VV=v2.0.0')
+                def digest = java.security.MessageDigest.getInstance('SHA-256').digest(declared.bytes).encodeHex().toString()
+                def review = file("${outputDir}/annotate/PXD060757.review.json")
+                review.text = file("\${data}/PXD060757.review.json").text.replace('2801943757aa958c8d1842f043743dfed50fbdb218b6256d28079e3e906f59b5', digest)
+                input[0] = channel.of(record(pxd: 'PXD060757', sdrf: cr, manifest: file("\${data}/PXD060757.evidence.json"), review: review))
+                """
+            }
+        }
+
+        then {
+            // The runner image pinned before sdrf-skills sha-91cffce (sha256:3fbbf223) predates `sdrf-tools provenance` (bigbio/sdrf-skills#244): only it may skip the record
+            def oldPin = path("${projectDir}/conf/base.config").text.contains('sha256:3fbbf22331072fed63338604e1f758830f98a8a63ff9bc830c32d4b83af78d49')
+            def stamped = workflow.out.final_sdrf
+            assert workflow.success
+            assert stamped.size() == 1
+            def check = path(stamped[0].check.toString()).text
+            if (oldPin) {
+                assert check.startsWith('Skipped')
+                assert stamped[0].provenance == null
+            }
+            else {
+                def entries = path(stamped[0].provenance.toString()).json.entries
+                assertAll(
+                    { assert check.contains(': OK') },
+                    { assert entries*.step == ['annotate', 'review', 'stamp'] },
+                    { assert entries[1].review.verdict == 'PASS' },
+                    { assert workflow.out.record[0].verdict == 'PASS' },
+                    // the stamp entry changes only the tool column and the sample names; the declarations came before the review
+                    { assert entries[2].changes.columns.toSet() == ['source name', 'comment[sdrf annotation tool]'].toSet() },
+                    { assert path(stamped[0].sdrf.toString()).text.contains('\tv2.0.0\tNT=ms-proteomics;VV=v2.0.0\tNT=human;VV=v1.1.0\tNT=cell-lines;VV=v1.1.0\tNT=sdrf-agentic-annotator;VV=v') },
+                )
+            }
+        }
+    }
+}
