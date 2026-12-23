@@ -216,6 +216,35 @@ def test_matching_tmt_sdrf_gets_no_note(tmp_path):
     assert qd.compare(_sdrf(tmp_path / "x.sdrf.tsv", labels, files=["run1.raw"] * 6), d) == []
 
 
+def test_tmt_sdrf_without_reporter_ions_on_low_resolution_ms2_gets_no_note(tmp_path):
+    # MS3/SPS designs read reporters in MS3 at high resolution and fragment in a low-resolution ion trap
+    root = _project(tmp_path / "ms3", [("run1.raw", "Data-dependent acquisition")], regime="low-resolution")
+    _mzqc(root / "run1.raw.mzQC", "run1.raw", tmt=_tmt_run(positive=0, hits=(1,) * 10), shifts=[])
+    sdrf = _sdrf(tmp_path / "x.sdrf.tsv", ["NT=TMT126;AC=MS:1002616", "NT=TMT127N;AC=MS:1002616"], files=["run1.raw"] * 2)
+    assert qd.compare(sdrf, qd.read_public(root)) == []
+
+
+def test_two_sdrf_project_judges_only_the_runs_of_each_sdrf(tmp_path):
+    # PXD077510: a label-free liver SDRF next to a TMTpro16 SDRF in the same project
+    runs = [(f"tmt_{i}.raw", "Data-dependent acquisition") for i in range(4)] + [(f"liver_{i}.raw", "Data-dependent acquisition") for i in range(2)]
+    root = _project(tmp_path / "two", runs)
+    for f, _ in runs:
+        _mzqc(root / (f + ".mzQC"), f, tmt=_tmt_run() if f.startswith("tmt") else _tmt_run(positive=0, hits=(2,) * 10), shifts=[])
+    d = qd.read_public(root)
+    liver = _sdrf(tmp_path / "liver.sdrf.tsv", [LF_LABEL] * 2, files=["LIVER_0.mzML", "liver_1"])  # other extension, case, none
+    assert qd.compare(liver, d) == []
+    tmt = _sdrf(tmp_path / "tmt.sdrf.tsv", [LF_LABEL] * 4, files=[f"tmt_{i}.raw" for i in range(4)])
+    assert any("4 of 4" in n for n in qd.compare(tmt, d))
+    assert "judge all runs" not in qd.checks_markdown(liver, d)
+
+
+def test_sdrf_without_files_in_the_export_falls_back_to_all_runs(tmp_path):
+    d = _tmt_project(tmp_path)
+    sdrf = _sdrf(tmp_path / "x.sdrf.tsv", [LF_LABEL] * 2, files=["other1.raw", "other2.raw"])
+    md = qd.checks_markdown(sdrf, d)
+    assert "judge all runs of the project" in md and "4 of 4" in md
+
+
 def test_tmt_sdrf_without_reporter_ions_is_noted(tmp_path):
     root = _project(tmp_path / "n", [("run1.raw", "Data-dependent acquisition")])
     _mzqc(root / "run1.raw.mzQC", "run1.raw", tmt=_tmt_run(positive=0, hits=(1,) * 10), shifts=[])
@@ -258,8 +287,9 @@ def _silac_project(tmp_path, n_runs, n_with, delta=6.0201, support=6613):
 LF_LABEL = "NT=label free sample;AC=MS:1002038"
 
 
-def _label_notes(tmp_path, data, label, n=3):
-    return [x for x in qd.compare(_sdrf(tmp_path / "x.sdrf.tsv", [label] * n), data) if "isotopic" in x]
+def _label_notes(tmp_path, data, label):
+    files = [r["file"] for r in data["runs"]]  # the SDRF lists every run of the project
+    return [x for x in qd.compare(_sdrf(tmp_path / "x.sdrf.tsv", [label] * len(files), files=files), data) if "isotopic" in x]
 
 
 def test_label_free_sdrf_with_silac_signature_in_most_runs_gets_a_note(tmp_path):
@@ -276,9 +306,12 @@ def test_signature_in_a_minority_of_runs_is_label_free_noise(tmp_path):
         assert not _label_notes(tmp_path, _silac_project(tmp_path, n_runs, n_with, support=138), LF_LABEL)
 
 
-def test_signature_needs_at_least_two_runs(tmp_path):
+def test_signature_needs_at_least_three_runs(tmp_path):
     assert not _label_notes(tmp_path, _silac_project(tmp_path, 1, 1), LF_LABEL)
-    assert _label_notes(tmp_path, _silac_project(tmp_path, 2, 2), LF_LABEL)
+    # PXD060976, a TMTpro16 SDRF: Arg+6 in 2/2 runs, median 562 spectra
+    tmt = "NT=TMTpro126;AC=MS:1003352"
+    assert not _label_notes(tmp_path, _silac_project(tmp_path, 2, 2, support=562), tmt)
+    assert _label_notes(tmp_path, _silac_project(tmp_path, 3, 3), LF_LABEL)
 
 
 def test_tag_signature_does_not_suggest_isotopic_labelling(tmp_path):
@@ -289,10 +322,12 @@ def test_silac_sdrf_with_its_signature_gets_no_note(tmp_path):
     assert not _label_notes(tmp_path, _silac_project(tmp_path, 3, 3), "NT=SILAC heavy;AC=MS:1002038")
 
 
-def test_silac_sdrf_without_any_signature_gets_a_weak_note_from_three_runs(tmp_path):
-    notes = _label_notes(tmp_path, _silac_project(tmp_path, 3, 0), "NT=SILAC heavy;AC=MS:1002038")
-    assert len(notes) == 1 and "weak" in notes[0]
-    assert not _label_notes(tmp_path, _silac_project(tmp_path, 2, 0), "NT=SILAC heavy;AC=MS:1002038")
+def test_silac_sdrf_without_any_signature_gets_no_note(tmp_path):
+    # real SILAC designs (DIA-SILAC, dynamic SILAC) often show no signature
+    data = _silac_project(tmp_path, 128, 0)
+    assert not _label_notes(tmp_path, data, "NT=SILAC heavy;AC=MS:1002038")
+    md = qd.checks_markdown(_sdrf(tmp_path / "y.sdrf.tsv", ["NT=SILAC heavy;AC=MS:1002038"] * 3), data)
+    assert "No advisory note" in md
 
 
 def test_sheet_explains_minority_versus_majority_signatures(tmp_path):
