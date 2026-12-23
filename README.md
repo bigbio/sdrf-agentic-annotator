@@ -17,7 +17,7 @@ PXD ──► SDRF_ANNOTATE ──► SDRF_COVERAGE ──► SDRF_REVIEW ──
 1. `SDRF_ANNOTATE` creates and validates the SDRF and an evidence manifest. It uses the skill `sdrf-annotate`.
 2. `SDRF_COVERAGE` checks every data file in the SDRF against the PRIDE deposit and measures how much of the deposit the SDRF covers.
 3. `SDRF_REVIEW` reviews the SDRF in a fresh context, with the coverage report. It uses the skill `sdrf-adversarial-review`.
-4. If the review fails, `SDRF_REVISE` fixes the findings, and `SDRF_REVIEW` reviews the revised SDRF again. This happens once by default and up to twice with `--max_revise 2`. Use `--revise false` to skip this step.
+4. If the review fails, `SDRF_REVISE` fixes the findings, and `SDRF_REVIEW` reviews the revised SDRF again. This happens once. Use `--revise false` (or `--max_revise 0`) to skip this step.
 5. `summary.tsv` lists the initial and final verdict, confidence and coverage of each PXD, and whether its passing SDRF was stamped into `final/` (`final_output`).
 
 > [!WARNING]

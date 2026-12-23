@@ -32,7 +32,8 @@ process SDRF_PREFILL {
             sleep(60000L * task.attempt)
             return 'retry'
         }
-        return 'terminate'
+        // any other failure skips this dataset (stops the run with --fail_fast)
+        return params.fail_fast in [true, 'true'] ? 'terminate' : 'ignore'
     }
     maxRetries 3
 
