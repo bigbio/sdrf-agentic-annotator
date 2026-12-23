@@ -19,38 +19,20 @@ nextflow_function {
         }
     }
 
-    test("round 2 falls back to the round-1 effort") {
+    test("the revise stage runs at the runtime's default effort") {
         when {
             params {
-                escalate_effort = 'high'
+                annotate_effort = 'high'
             }
             function {
                 """
-                input[0] = 'revise_2'
+                input[0] = 'revise'
                 """
             }
         }
         then {
             assert function.success
-            assert function.result == 'high'
-        }
-    }
-
-    test("round 2 uses its own effort when set") {
-        when {
-            params {
-                escalate_effort = 'high'
-                escalate_2_effort = 'xhigh'
-            }
-            function {
-                """
-                input[0] = 'revise_2'
-                """
-            }
-        }
-        then {
-            assert function.success
-            assert function.result == 'xhigh'
+            assert function.result == null
         }
     }
 
@@ -59,7 +41,6 @@ nextflow_function {
             params {
                 annotate_effort = 'low'
                 review_effort = 'medium'
-                escalate_effort = 'high'
             }
             function {
                 """

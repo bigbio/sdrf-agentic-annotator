@@ -37,6 +37,8 @@ nextflow_workflow {
                 )
                 // PXD000006: skipped before any agent ran (its published record cannot be continued)
                 input[2] = channel.of(record(pxd: 'PXD000006', reason: 'its provenance record has no entries'))
+                // every PXD of the samplesheet: PXD000007's baseline never reached a review (an earlier step failed)
+                input[3] = channel.of('PXD000001', 'PXD000002', 'PXD000003', 'PXD000004', 'PXD000005', 'PXD000006', 'PXD000007').map { p -> record(pxd: p) }
                 """
             }
         }
@@ -64,6 +66,7 @@ nextflow_workflow {
                     'PXD000004\tPASS\tn/a\tbaseline\t0.5\tn/a\t0.9\tn/a\tLOW_CONF',
                     'PXD000005\tFAIL\tPASS\trefined\t0.5\t1.0\t0.4\t-1.0\tLOW_CONF',
                     'PXD000006\tn/a\tn/a\tskipped\tn/a\tn/a\tn/a\tn/a\tSKIPPED',
+                    'PXD000007\tn/a\tn/a\tnone\tn/a\tn/a\tn/a\tn/a\tNO_SDRF',
                 ] }
             )
         }

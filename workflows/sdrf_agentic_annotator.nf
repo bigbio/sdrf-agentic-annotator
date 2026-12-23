@@ -39,7 +39,6 @@ workflow SDRF_AGENTIC_ANNOTATOR {
     ch_samplesheet // records: pxd, ref_sdrf (refine mode, optional), ref_dir (review-existing mode)
 
     main:
-    ch_escalation_summary = channel.empty()
     ch_annotated = channel.empty()
     ch_reviewed = channel.empty()
     ch_revised = channel.empty()
@@ -109,14 +108,14 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         // recorded).
         REVIEW_REVISE(
             ch_sdrf.join(ch_frozen.map { r -> record(pxd: r.pxd, baseline: r.baseline) }, by: 'pxd').join(ch_base_record, by: 'pxd').map { r -> r + record(origin: 'refine', provenance: r.base_record) },
-            Math.min(max_rounds, 1),
+            max_rounds,
         )
 
         ch_baseline = ch_sdrf
             .map { r -> record(pxd: r.pxd, manifest: r.baseline_manifest) }
             .join(ch_frozen.map { r -> record(pxd: r.pxd, sdrf: r.baseline) }, by: 'pxd')
         // A kept existing SDRF is published with the frozen copy of its published provenance record, if it has one
-        REFINE_DECISION(SCORE_BASELINE(ch_baseline).review.join(ch_base_record, by: 'pxd'), REVIEW_REVISE.out.last_review, ch_skipped)
+        REFINE_DECISION(SCORE_BASELINE(ch_baseline).review.join(ch_base_record, by: 'pxd'), REVIEW_REVISE.out.last_review, ch_skipped, ch_samplesheet.map { r -> record(pxd: r.pxd) })
         ch_summary = REFINE_DECISION.out.summary
         ch_refine_decision = REFINE_DECISION.out.decision
         ch_refine_verdict = REFINE_DECISION.out.verdict
@@ -139,17 +138,19 @@ workflow SDRF_AGENTIC_ANNOTATOR {
             .filter { r -> r.ref_dir }
             .map { r -> existingSdrf(r.pxd, r.ref_dir) }
             .filter { m ->
-                if (!m.manifest) {
+                if (!m.sdrf) {
+                    log.warn("--review_existing: ${m.missing} does not exist; ${m.pxd} skipped")
+                }
+                else if (!m.manifest) {
                     log.warn("--review_existing: ${m.pxd} has no ${m.pxd}.evidence.json in its ref_dir; skipped")
                 }
-                m.manifest != null
+                m.sdrf != null && m.manifest != null
             }
             .map { m -> record(pxd: m.pxd, sdrf: m.sdrf, manifest: m.manifest, validation: m.validation, report: m.report, samples: m.samples, technical: m.technical, runs: m.runs, evidence: m.evidence, origin: 'import', provenance: null, baseline: null) }
         ch_sdrf = LF_AGENT(ch_existing_sdrf).sdrf
         REVIEW_REVISE(ch_sdrf, max_rounds)
-        SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
+        SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.outcome, ch_samplesheet.map { r -> record(pxd: r.pxd) })
         ch_summary = SUMMARISE_REVIEWS.out.summary
-        ch_escalation_summary = SUMMARISE_REVIEWS.out.escalation_summary
         ch_reviewed = REVIEW_REVISE.out.reviewed
         ch_revised = REVIEW_REVISE.out.revised
         ch_revised_review = REVIEW_REVISE.out.revised_review
@@ -173,9 +174,8 @@ workflow SDRF_AGENTIC_ANNOTATOR {
             : ch_pxd.map { pxd -> record(pxd: pxd, prefill: null, sheet: null, prefetched: null) }
         ch_sdrf = DECLARE_V2(LF_AGENT(SDRF_ANNOTATE(ch_start)).sdrf).sdrf
         REVIEW_REVISE(ch_sdrf.map { r -> r + record(origin: 'annotate', provenance: null, baseline: null) }, max_rounds)
-        SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.review_1, REVIEW_REVISE.out.review_2, REVIEW_REVISE.out.revised)
+        SUMMARISE_REVIEWS(REVIEW_REVISE.out.reviewed, REVIEW_REVISE.out.outcome, ch_samplesheet.map { r -> record(pxd: r.pxd) })
         ch_summary = SUMMARISE_REVIEWS.out.summary
-        ch_escalation_summary = SUMMARISE_REVIEWS.out.escalation_summary
         ch_annotated = ch_sdrf
         ch_reviewed = REVIEW_REVISE.out.reviewed
         ch_revised = REVIEW_REVISE.out.revised
@@ -201,7 +201,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         ch_annotated.map { r -> r.pxd }.mix(ch_refine_decision.map { r -> r.pxd }).mix(ch_reviewed.map { r -> r.pxd }),
         ch_reviewed.filter { r -> r.provenance }.map { r -> r.pxd }.mix(ch_refine_decision.filter { r -> r.provenance }.map { r -> r.pxd }),
     ).combine(ch_inputs).subscribe { pxd, inputs -> retireStaleRecord(workflow.outputDir, "${pxd}/${pxd}.provenance.json", inputs.paths) }
-    // ... and in revised/ and revised_2/ (a revised SDRF whose review did not run or wrote no record)
+    // ... and in revised/ (a revised SDRF whose review did not run or wrote no record)
     unrecorded(
         ch_revised.map { r -> "${r.pxd}/${r.dir}" }.mix(ch_revised_review.map { r -> "${r.pxd}/${r.dir}" }),
         ch_revised_review.filter { r -> r.provenance }.map { r -> "${r.pxd}/${r.dir}" },
@@ -221,7 +221,6 @@ workflow SDRF_AGENTIC_ANNOTATOR {
 
     emit:
     summary = ch_summary // path: summary.tsv, or refine_summary.tsv in refine mode
-    escalation_summary = ch_escalation_summary // path: escalation_summary.tsv in annotate / review-existing modes
     annotated = ch_annotated
     reviewed = ch_reviewed
     revised = ch_revised

@@ -1,11 +1,11 @@
 nextflow_workflow {
 
-    name "summary.tsv from the initial review and up to two revise rounds"
+    name "summary.tsv from the initial review and the outcome of the revise round"
     script "subworkflows/local/summarise_reviews/main.nf"
     workflow "SUMMARISE_REVIEWS"
     tag "unit"
 
-    test("the latest review per PXD is the final verdict") {
+    test("the review that the regression guard chose per PXD is the final verdict") {
 
         when {
             params {
@@ -15,30 +15,31 @@ nextflow_workflow {
                 """
                 def data = "${projectDir}/tests/data"
                 def view = { pxd, review, coverage -> record(pxd: pxd, review: file("\${data}/\${review}"), coverage: file("\${data}/\${coverage}")) }
-                // PXD000001 fails the initial review and revise round 1, and passes round 2 (fenced, lower-case report)
+                def initial = view.call('PXD000001', 'review_fail.json', 'coverage_half.json')
+                // PXD000001 fails the initial review and passes the revise round (fenced, lower-case report)
                 // PXD000002 passes at once (fenced on one line); PXD000003 passes without a confidence;
-                // PXD000004's report is not JSON
+                // PXD000004's report is not JSON, and its revise round fails with full coverage
                 // PXD000005 fails the initial review, and its revise round wrote files but the re-review was skipped
-                input[0] = channel.of(
-                    view.call('PXD000001', 'review_fail.json', 'coverage_half.json'),
+                // PXD000007 fails the initial review, and its revise agent wrote no files
+                def reviewed = [
+                    initial,
                     view.call('PXD000002', 'review_pass_fenced_inline.json', 'coverage_half.json'),
                     view.call('PXD000003', 'review_pass_no_confidence.json', 'coverage_error.json'),
                     view.call('PXD000004', 'review_not_json.json', 'coverage_half.json'),
                     view.call('PXD000005', 'review_fail.json', 'coverage_half.json'),
-                )
+                    view.call('PXD000007', 'review_fail.json', 'coverage_half.json'),
+                ]
+                input[0] = channel.fromList(reviewed)
                 input[1] = channel.of(
-                    view.call('PXD000001', 'review_fail.json', 'coverage_half.json'),
-                    view.call('PXD000004', 'review_fail.json', 'coverage_full.json'),
+                    record(pxd: 'PXD000001', stage: 'revised', chosen: view.call('PXD000001', 'review_pass_fenced.json', 'coverage_full.json'), revised: true),
+                    record(pxd: 'PXD000002', stage: 'initial', chosen: reviewed[1], revised: false),
+                    record(pxd: 'PXD000003', stage: 'initial', chosen: reviewed[2], revised: false),
+                    record(pxd: 'PXD000004', stage: 'revised', chosen: view.call('PXD000004', 'review_fail.json', 'coverage_full.json'), revised: true),
+                    record(pxd: 'PXD000005', stage: 'no_review', chosen: null, revised: true),
+                    record(pxd: 'PXD000007', stage: 'initial', chosen: reviewed[5], revised: false),
                 )
-                input[2] = channel.of(
-                    view.call('PXD000001', 'review_pass_fenced.json', 'coverage_full.json'),
-                )
-                input[3] = channel.of(
-                    record(pxd: 'PXD000001', dir: 'revised'),
-                    record(pxd: 'PXD000001', dir: 'revised_2'),
-                    record(pxd: 'PXD000004', dir: 'revised'),
-                    record(pxd: 'PXD000005', dir: 'revised'),
-                )
+                // every PXD of the samplesheet: PXD000006 never reached its first review (annotation failed or skipped)
+                input[2] = channel.of('PXD000001', 'PXD000002', 'PXD000003', 'PXD000004', 'PXD000005', 'PXD000006', 'PXD000007').map { p -> record(pxd: p) }
                 """
             }
         }
@@ -53,7 +54,53 @@ nextflow_workflow {
                     'PXD000003\tPASS\tLOW_CONF\tfalse\t-1.0\tunverifiable',
                     'PXD000004\tFAIL\tFAIL\ttrue\t0.4\t1.0',
                     'PXD000005\tFAIL\tNO_REVIEW\ttrue\tNA\tNA',
+                    'PXD000006\tNO_SDRF\tNO_SDRF\tfalse\tNA\tNA',
+                    'PXD000007\tFAIL\tFAIL\tfalse\t0.4\t0.5',
                 ] }
+            )
+        }
+    }
+
+    // SDRF_PROVENANCE records a PASS report that sdrf-tools refuses (e.g. it reviewed another digest) as a FAIL, and the
+    // review records carry that verdict: the summary then reports the FAIL that the provenance check of the stamp step
+    // would see. An empty verdict (no record written) goes by the report.
+    test("a PASS that the provenance record holds as a FAIL is summarised as a FAIL") {
+
+        when {
+            params {
+                confidence_gate = 0.0
+            }
+            workflow {
+                """
+                def data = "${projectDir}/tests/data"
+                def view = { pxd, review, verdict -> record(pxd: pxd, review: file("\${data}/\${review}"), coverage: file("\${data}/coverage_full.json"), verdict: verdict) }
+                // PXD000021: initial PASS refused -> revise round -> PASS that the record holds as PASS
+                // PXD000022: initial PASS refused, no revise round -> FAIL
+                // PXD000023: initial PASS without a record (empty verdict) -> PASS
+                def reviewed = [
+                    view.call('PXD000021', 'review_pass.json', 'FAIL'),
+                    view.call('PXD000022', 'review_pass.json', 'FAIL'),
+                    view.call('PXD000023', 'review_pass.json', ''),
+                ]
+                input[0] = channel.fromList(reviewed)
+                input[1] = channel.of(
+                    record(pxd: 'PXD000021', stage: 'revised', chosen: view.call('PXD000021', 'review_pass.json', 'PASS'), revised: true),
+                    record(pxd: 'PXD000022', stage: 'initial', chosen: reviewed[1], revised: false),
+                    record(pxd: 'PXD000023', stage: 'initial', chosen: reviewed[2], revised: false),
+                )
+                input[2] = channel.of('PXD000021', 'PXD000022', 'PXD000023').map { p -> record(pxd: p) }
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert path(workflow.out.summary[0]).readLines().drop(1) == [
+                    'PXD000021\tFAIL\tPASS\ttrue\t0.9\t1.0',
+                    'PXD000022\tFAIL\tFAIL\tfalse\t0.9\t1.0',
+                    'PXD000023\tPASS\tPASS\tfalse\t0.9\t1.0',
+                ] },
             )
         }
     }
@@ -68,8 +115,7 @@ nextflow_workflow {
                 """
                 input[0] = channel.empty()
                 input[1] = channel.empty()
-                input[2] = channel.empty()
-                input[3] = channel.empty()
+                input[2] = channel.of(record(pxd: 'PXD000001'))
                 """
             }
         }

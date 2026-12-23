@@ -7,6 +7,9 @@ Deterministic findings for multiplexed studies (SILAC, TMT, iTRAQ):
 - file name: a file that has one row and whose name says light, medium or heavy, but whose label names another channel.
 - same sample: the channels of a SILAC file have different source names but no characteristic or factor tells them
   apart, so they look like one culture split into two samples (pulsed SILAC, or a design the file does not state).
+- shared assay name: channels of one file that share both source name and assay name. A pulse design keeps one
+  source name per file, but each channel needs its own assay name (`<run>-light`, `<run>-heavy`); parse_sdrf rejects
+  a repeated source name + assay name pair.
 - duplicate modification: a row that carries the same modification in two columns.
 - one channel: every labelled row carries the same channel of a reagent that has several (a heavy-only SILAC study,
   a single TMT channel), which means the other channels were not written out.
@@ -66,7 +69,24 @@ def _same_sample(head, rows, label_col, file_col):
         return []
     return [("same sample", f"{len(split)} SILAC file(s) whose channels have different source names but identical "
              "characteristics, e.g. " + "; ".join(split[:LIMIT]) + ". A pulse design (one culture, light then heavy) "
-             "has one source name per file; a mix of different samples needs a characteristic that differs")]
+             "has one source name per file and gives each channel its own assay name; a mix of different samples needs a "
+             "characteristic that differs")]
+
+
+def _shared_assay(head, rows, label_col):
+    if "source name" not in head or "assay name" not in head:
+        return []
+    src, assay = head.index("source name"), head.index("assay name")
+    labels = defaultdict(set)
+    for r in rows:
+        if len(r) > max(src, assay, label_col):
+            labels[(r[src].strip(), r[assay].strip())].add(_name(r[label_col]))
+    shared = [a for (_, a), ls in labels.items() if len(ls) > 1]
+    if not shared:
+        return []
+    return [("shared assay name", f"{len(shared)} assay name(s) carry several channels under one source name, e.g. "
+             + "; ".join(shared[:LIMIT]) + f". Give each channel its own assay name ({shared[0]}-light, "
+             f"{shared[0]}-heavy); a pulse design keeps the shared source name")]
 
 
 def _duplicate_modification(head, rows):
@@ -97,7 +117,8 @@ def problems(sdrf):
             bad.append(f"{f} is labelled {labels[0]}")
     if bad:
         out.append(("file name", f"{len(bad)} file(s) whose name names another channel than the label: " + "; ".join(bad[:LIMIT])))
-    out += _same_sample(head, rows, li[0], fi[0]) + _duplicate_modification(head, rows)
+    out += (_same_sample(head, rows, li[0], fi[0]) + _shared_assay(head, rows, li[0])
+            + _duplicate_modification(head, rows))
     for kind, rx in KINDS:
         labels = {label for label, _ in pairs if rx.search(label)}
         if len(labels) == 1:
@@ -120,8 +141,8 @@ def section(sdrf, cards=None):
     ]
     if all(k == "same sample" for k, _ in found):
         out[2] = ("CHECK: the channels of these files are written as separate samples that nothing tells apart. Read the "
-                  "methods: a pulse design shares one source name per file, a mix of different samples needs a "
-                  "characteristic that differs.")
+                  "methods: a pulse design shares one source name per file and gives each channel its own assay "
+                  "name, a mix of different samples needs a characteristic that differs.")
     out += [f"- {kind}: {text}{card_note(kind, cards)}" for kind, text in found]
     return "\n".join(out) + "\n"
 

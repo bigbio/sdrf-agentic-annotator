@@ -79,3 +79,33 @@ def test_a_same_sample_finding_alone_is_a_check_not_a_blocker(tmp_path):
     rows = [("S1", "wt", K8, "", "SILAC light", "a.raw"), ("S2", "wt", K8, "", "SILAC heavy", "a.raw")]
     text = sdrf_channel.section(full(tmp_path, rows))
     assert "CHECK" in text and "BLOCKER" not in text
+
+
+HEAD_ASSAY = "source name\tassay name\tcharacteristics[genotype]\tcomment[label]\tcomment[data file]\n"
+
+
+def with_assay(tmp_path, rows):
+    p = tmp_path / "PXD3.sdrf.tsv"
+    p.write_text(HEAD_ASSAY + "".join("\t".join(r) + "\n" for r in rows))
+    return p
+
+
+def test_channels_sharing_source_and_assay_name_are_flagged(tmp_path):
+    """A pulse design shares the source name, but each channel needs its own assay name:
+    parse_sdrf rejects a repeated source name + assay name pair."""
+    rows = [("S1", "run1", "wt", "SILAC light", "run1.raw"), ("S1", "run1", "wt", "SILAC heavy", "run1.raw")]
+    found = dict(sdrf_channel.problems(with_assay(tmp_path, rows)))
+    assert "shared assay name" in found
+    assert "run1-light" in found["shared assay name"] and "run1-heavy" in found["shared assay name"]
+    assert "BLOCKER" in sdrf_channel.section(with_assay(tmp_path, rows))
+
+
+def test_pulse_channels_with_their_own_assay_names_are_clean(tmp_path):
+    rows = [("S1", "run1-light", "wt", "SILAC light", "run1.raw"),
+            ("S1", "run1-heavy", "wt", "SILAC heavy", "run1.raw")]
+    assert sdrf_channel.problems(with_assay(tmp_path, rows)) == []
+
+
+def test_same_sample_advice_names_the_assay_name_rule(tmp_path):
+    rows = [("S1", "wt", K8, "", "SILAC light", "a.raw"), ("S2", "wt", K8, "", "SILAC heavy", "a.raw")]
+    assert "own assay name" in sdrf_channel.section(full(tmp_path, rows))

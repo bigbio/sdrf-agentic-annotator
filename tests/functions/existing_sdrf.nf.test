@@ -49,7 +49,8 @@ nextflow_function {
         }
     }
 
-    test("a folder without the SDRF fails with a message naming it") {
+    test("a folder without the SDRF gives no SDRF, so the workflow skips the PXD instead of stopping the run") {
+
         when {
             function {
                 """
@@ -58,9 +59,12 @@ nextflow_function {
                 """
             }
         }
+
         then {
-            assert function.failed
-            assert function.stdout.any { it.contains('PXD000003.sdrf.tsv') } || function.stderr.any { it.contains('PXD000003.sdrf.tsv') }
+            assert function.success
+            assert function.result.pxd == 'PXD000003'
+            assert function.result.sdrf == null
+            assert function.result.manifest == null
         }
     }
 }
