@@ -74,7 +74,7 @@ nextflow_process {
         }
     }
 
-    // A revise round can run on an escalation model: the caller passes that model (stageModel of the round's stage),
+    // The caller passes the producer model (stageModel of the stage that produced the SDRF),
     // and the producer entry names it, not --annotate_model or --model.
     test("the model given with the record is the producer model") {
 
@@ -87,7 +87,7 @@ nextflow_process {
             process {
                 """
                 def data = "${projectDir}/tests/data/stamp"
-                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-escalate', producer_effort: null, reviewer_model: 'test/model-b', reviewer_effort: null)
+                input[0] = record(pxd: 'PXD060757', step: 'annotate', sdrf: file("\${data}/PXD060757.sdrf.tsv"), manifest: file("\${data}/PXD060757.evidence.json"), review: file("\${data}/PXD060757.review.json"), provenance: null, previous: null, baseline: null, producer_model: 'test/model-producer', producer_effort: null, reviewer_model: 'test/model-b', reviewer_effort: null)
                 """
             }
         }
@@ -98,7 +98,7 @@ nextflow_process {
             assert out.provenance != null
             def entries = path(out.provenance.toString()).json.entries
             assertAll(
-                { assert entries[0].actor.model == 'test/model-escalate' && entries[0].actor.role == 'producer' },
+                { assert entries[0].actor.model == 'test/model-producer' && entries[0].actor.role == 'producer' },
                 { assert entries[1].actor.model == 'test/model-b' },
             )
         }

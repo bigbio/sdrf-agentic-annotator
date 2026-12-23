@@ -14,13 +14,11 @@ nextflow_function {
                 model = 'test/base'
                 annotate_model = 'test/annotate'
                 review_model = 'test/review'
-                escalate_model = 'test/escalate'
-                escalate_2_model = 'test/escalate-2'
             }
             function {
                 """
                 def agent = workflow.session.config.agent
-                def selectors = [annotate: 'withName:SDRF_ANNOTATE|SDRF_REFINE', review: 'withName:SDRF_REVIEW', revise: 'withName:SDRF_REVISE', revise_2: 'withName:.*:REVISE_ROUND_2:SDRF_REVISE']
+                def selectors = [annotate: 'withName:SDRF_ANNOTATE|SDRF_REFINE', review: 'withName:SDRF_REVIEW', revise: 'withName:SDRF_REVISE']
                 def mismatches = selectors.collect { stage, key -> [stage, agent[key]?.model, stageModel(stage)] }.findAll { row -> row[1] != row[2] }
                 file("${outputDir}/mismatches.txt").text = mismatches.join('\\n')
                 input[0] = 'review'
@@ -40,23 +38,21 @@ nextflow_function {
             params {
                 annotate_effort = 'medium'
                 review_effort = 'low'
-                escalate_effort = 'high'
-                escalate_2_effort = 'xhigh'
             }
             function {
                 """
                 def agent = workflow.session.config.agent
-                def selectors = [annotate: 'withName:SDRF_ANNOTATE|SDRF_REFINE', review: 'withName:SDRF_REVIEW', revise: 'withName:SDRF_REVISE', revise_2: 'withName:.*:REVISE_ROUND_2:SDRF_REVISE']
+                def selectors = [annotate: 'withName:SDRF_ANNOTATE|SDRF_REFINE', review: 'withName:SDRF_REVIEW', revise: 'withName:SDRF_REVISE']
                 def level = { key -> def m = (agent[key]?.beforeScript ?: '') =~ /"defaultThinkingLevel":"([^"]+)"/; m.find() ? m.group(1) : null }
                 def mismatches = selectors.collect { stage, key -> [stage, level.call(key), stageEffort(stage)] }.findAll { row -> row[1] != row[2] }
                 file("${outputDir}/mismatches.txt").text = mismatches.join('\\n')
-                input[0] = 'revise_2'
+                input[0] = 'annotate'
                 """
             }
         }
         then {
             assert function.success
-            assert function.result == 'xhigh'
+            assert function.result == 'medium'
             assert path("${outputDir}/mismatches.txt").text == ''
         }
     }

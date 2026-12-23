@@ -50,4 +50,20 @@ nextflow_function {
             assert function.result.stage == 'fallback_initial'
         }
     }
+
+    test("without a review of the revision there is no final review") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000001', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_full.json")]
+                input[1] = null
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'no_review'
+            assert function.result.chosen == null
+        }
+    }
 }
