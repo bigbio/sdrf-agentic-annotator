@@ -113,8 +113,12 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
             code, text = run(cmd)
         except Exception as e:  # noqa: BLE001 - a check that cannot run is a result, not a crash
             code, text = "not run", f"{type(e).__name__}: {e}"
-        if len(text) > limit:
-            text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
+        if name == "sdrf-tools rules" and code not in (0, "not run") and "BLOCKER" not in (text or ""):
+            text = (text or "") + ("\n[the rules check did not complete (non-zero exit without a BLOCKER line): "
+                                   "its result is incomplete, not a pass]")
+        cap = limit * 4 if name == "sdrf-tools rules" else limit  # rules findings are what the reviewer must see
+        if len(text) > cap:
+            text = text[:cap] + f"\n[cut: {len(text) - cap} more characters]"
         out += [f"## {name} (exit {code})", "", "```", text, "```", ""]
     if not rules:
         out += ["## sdrf-tools rules (not run)", "", f"`sdrf-tools rules` is not available here ({why}); images built "

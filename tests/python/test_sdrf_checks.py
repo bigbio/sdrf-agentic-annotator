@@ -142,3 +142,13 @@ def test_an_image_without_rules_says_so_and_does_not_run_it(tmp_path):
     assert [c for c in seen if c[1] == "rules"] == [["sdrf-tools", "rules", "--help"]]
     assert "## sdrf-tools rules (not run)" in text and "probe exit 2" in text and "by hand" in text
     assert sdrf_checks.commands(write(tmp_path), rules=True)[-1][1][-1] == "--offline"
+
+
+def test_a_rules_crash_is_marked_incomplete_not_a_pass(tmp_path):
+    def runner(cmd):
+        if cmd[1] == "rules" and "--help" not in cmd:
+            return 1, "Traceback (most recent call last): boom"
+        return 0, "ok"
+
+    text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
+    assert "did not complete" in text and "incomplete, not a pass" in text
