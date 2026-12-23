@@ -1,0 +1,197 @@
+{
+ "schemaVersion": 1,
+ "pxdAccession": "PXD017499",
+ "generatedAt": "2026-12-23T12:37:00Z",
+ "scientificApproval": false,
+ "summary": {
+  "id": "PXD017499",
+  "projectAccession": "PXD017499",
+  "qcRuns": 24,
+  "acquisitionMethods": [
+   "Data-dependent acquisition"
+  ],
+  "ms2Resolutions": [
+   "Low resolution"
+  ],
+  "medianRunDurationMin": 58.996,
+  "medianMs1Spectra": 6965.0,
+  "medianMs2Spectra": 17893.5,
+  "runDurationBucket": "30 to 60 min",
+  "ms1SpectraBucket": "5k to 10k",
+  "ms2SpectraBucket": "10k to 30k"
+ },
+ "runs": [
+  {
+   "sourceFile": "SnRK_Rep1_Fraction1.raw",
+   "mzqc": "SnRK_Rep1_Fraction1.raw.mzQC",
+   "obo": "SnRK_Rep1_Fraction1.raw.obo",
+   "sourceSizeBytes": 638423974,
+   "mzqcVersion": "1.0.0",
+   "prideqcVersion": "0.2.0.dev0",
+   "putativeModifications": [
+    {
+     "name": "Acetate labeling reagent (N-term & K) (heavy form, +3amu)",
+     "unimod": "UniMod:56",
+     "deltaMassDa": 45.0288
+    },
+    {
+     "name": "Addition of Glycine",
+     "unimod": "UniMod:1263",
+     "deltaMassDa": 57.0214
+    },
+    {
+     "name": "Carbamylation",
+     "unimod": "UniMod:5",
+     "deltaMassDa": 43.0222
+    }
+   ],
+   "metrics": [
+    {
+     "accession": "MS:4000067",
+     "name": "MS run duration",
+     "value": 3538.9752614719996,
+     "unit": {
+      "accession": "UO:0000010",
+      "name": "second"
+     }
+    },
+    {
+     "accession": "QCPRIDE:66216D97E9C2CB43C805",
+     "name": "acquisition method inference evidence",
+     "value": {
+      "classification": "INFERRED_NOT_OBSERVED",
+      "cv_term": {
+       "accession": "PRIDE:0000627",
+       "name": "Data-dependent acquisition"
+      }
+     }
+    },
+    {
+     "accession": "QCPRIDE:3D7A0C71FC01C8616CDB",
+     "name": "suggested fragment search tolerance in daltons",
+     "value": {
+      "suggested_tolerance": 0.22728041607495397,
+      "unit": "Da",
+      "confidence": "high",
+      "resolution_regime": "low-resolution"
+     }
+    }
+   ]
+  },
+  {
+   "sourceFile": "SnRK_Rep1_Fraction2.raw",
+   "mzqc": "SnRK_Rep1_Fraction2.raw.mzQC",
+   "obo": "SnRK_Rep1_Fraction2.raw.obo",
+   "sourceSizeBytes": 743571418,
+   "mzqcVersion": "1.0.0",
+   "prideqcVersion": "0.2.0.dev0",
+   "putativeModifications": [
+    {
+     "name": "Addition of Glycine",
+     "unimod": "UniMod:1263",
+     "deltaMassDa": 57.0216
+    },
+    {
+     "name": "Deuterium Methylation of Lysine",
+     "unimod": "UniMod:284",
+     "deltaMassDa": 16.024
+    },
+    {
+     "name": "Ethanolation",
+     "unimod": "UniMod:278",
+     "deltaMassDa": 44.0261
+    }
+   ],
+   "metrics": [
+    {
+     "accession": "MS:4000067",
+     "name": "MS run duration",
+     "value": 3538.9979484960004,
+     "unit": {
+      "accession": "UO:0000010",
+      "name": "second"
+     }
+    },
+    {
+     "accession": "QCPRIDE:66216D97E9C2CB43C805",
+     "name": "acquisition method inference evidence",
+     "value": {
+      "classification": "INFERRED_NOT_OBSERVED",
+      "cv_term": {
+       "accession": "PRIDE:0000627",
+       "name": "Data-dependent acquisition"
+      }
+     }
+    },
+    {
+     "accession": "QCPRIDE:3D7A0C71FC01C8616CDB",
+     "name": "suggested fragment search tolerance in daltons",
+     "value": {
+      "suggested_tolerance": 0.26644021749327373,
+      "unit": "Da",
+      "confidence": "high",
+      "resolution_regime": "low-resolution"
+     }
+    }
+   ]
+  },
+  {
+   "sourceFile": "SnRK_Rep1_Fraction3.raw",
+   "mzqc": "SnRK_Rep1_Fraction3.raw.mzQC",
+   "obo": "SnRK_Rep1_Fraction3.raw.obo",
+   "sourceSizeBytes": 705936710,
+   "mzqcVersion": "1.0.0",
+   "prideqcVersion": "0.2.0.dev0",
+   "putativeModifications": [
+    {
+     "name": "Addition of Glycine",
+     "unimod": "UniMod:1263",
+     "deltaMassDa": 57.0215
+    },
+    {
+     "name": "Deuterium Methylation of Lysine",
+     "unimod": "UniMod:284",
+     "deltaMassDa": 16.0269
+    },
+    {
+     "name": "Ethanolation",
+     "unimod": "UniMod:278",
+     "deltaMassDa": 44.0262
+    }
+   ],
+   "metrics": [
+    {
+     "accession": "MS:4000067",
+     "name": "MS run duration",
+     "value": 3539.8328076,
+     "unit": {
+      "accession": "UO:0000010",
+      "name": "second"
+     }
+    },
+    {
+     "accession": "QCPRIDE:66216D97E9C2CB43C805",
+     "name": "acquisition method inference evidence",
+     "value": {
+      "classification": "INFERRED_NOT_OBSERVED",
+      "cv_term": {
+       "accession": "PRIDE:0000627",
+       "name": "Data-dependent acquisition"
+      }
+     }
+    },
+    {
+     "accession": "QCPRIDE:3D7A0C71FC01C8616CDB",
+     "name": "suggested fragment search tolerance in daltons",
+     "value": {
+      "suggested_tolerance": 0.22344121985747167,
+      "unit": "Da",
+      "confidence": "high",
+      "resolution_regime": "low-resolution"
+     }
+    }
+   ]
+  }
+ ],
+ "failedRuns": []
+}

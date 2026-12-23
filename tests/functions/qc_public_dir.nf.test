@@ -1,0 +1,67 @@
+nextflow_function {
+
+    name "Find the folder of a PXD in the public PRIDE QC export (--qc_public)"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "qcPublicDir"
+    tag "unit"
+
+    test("the folder of a PXD that has a project.json") {
+        when {
+            function {
+                """
+                input[0] = 'PXD000001'
+                input[1] = "${projectDir}/tests/data/qc_public"
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result.toString().endsWith('tests/data/qc_public/PXD000001')
+        }
+    }
+
+    test("a PXD without a folder gives null") {
+        when {
+            function {
+                """
+                input[0] = 'PXD999999'
+                input[1] = "${projectDir}/tests/data/qc_public"
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("a folder without project.json gives null") {
+        when {
+            function {
+                """
+                input[0] = 'PXDQC01'
+                input[1] = "${projectDir}/tests/data/qc"
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+
+    test("no --qc_public gives null") {
+        when {
+            function {
+                """
+                input[0] = 'PXD000001'
+                input[1] = null
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+}

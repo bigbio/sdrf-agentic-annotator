@@ -1,0 +1,83 @@
+{
+ "schemaVersion": 1,
+ "pxdAccession": "PXD000001",
+ "generatedAt": "2026-12-23T12:37:00Z",
+ "scientificApproval": false,
+ "summary": {
+  "id": "PXD000001",
+  "projectAccession": "PXD000001",
+  "qcRuns": 1,
+  "acquisitionMethods": [
+   "Data-dependent acquisition"
+  ],
+  "ms2Resolutions": [
+   "High resolution"
+  ],
+  "medianRunDurationMin": 60.025,
+  "medianMs1Spectra": 1431.0,
+  "medianMs2Spectra": 6103.0,
+  "runDurationBucket": "60 to 120 min",
+  "ms1SpectraBucket": "1k to 5k",
+  "ms2SpectraBucket": "under 10k"
+ },
+ "runs": [
+  {
+   "sourceFile": "TMT_Erwinia_1uLSike_Top10HCD_isol2_45stepped_60min_01.raw",
+   "mzqc": "TMT_Erwinia_1uLSike_Top10HCD_isol2_45stepped_60min_01.raw.mzQC",
+   "obo": "TMT_Erwinia_1uLSike_Top10HCD_isol2_45stepped_60min_01.raw.obo",
+   "sourceSizeBytes": 220475548,
+   "mzqcVersion": "1.0.0",
+   "prideqcVersion": "0.2.0.dev0",
+   "putativeModifications": [
+    {
+     "name": "Addition of Glycine",
+     "unimod": "UniMod:1263",
+     "deltaMassDa": 57.0221
+    },
+    {
+     "name": "Ethanolation",
+     "unimod": "UniMod:278",
+     "deltaMassDa": 44.0258
+    },
+    {
+     "name": "Ethynlation of cysteine residues",
+     "unimod": "UniMod:2081",
+     "deltaMassDa": 24.012
+    }
+   ],
+   "metrics": [
+    {
+     "accession": "MS:4000067",
+     "name": "MS run duration",
+     "value": 3601.5242,
+     "unit": {
+      "accession": "UO:0000010",
+      "name": "second"
+     }
+    },
+    {
+     "accession": "QCPRIDE:66216D97E9C2CB43C805",
+     "name": "acquisition method inference evidence",
+     "value": {
+      "classification": "INFERRED_NOT_OBSERVED",
+      "cv_term": {
+       "accession": "PRIDE:0000627",
+       "name": "Data-dependent acquisition"
+      }
+     }
+    },
+    {
+     "accession": "QCPRIDE:D2338E066BD0AD22664B",
+     "name": "suggested fragment search tolerance",
+     "value": {
+      "suggested_tolerance": 17.772707810318423,
+      "unit": "ppm",
+      "confidence": "high",
+      "resolution_regime": "high-resolution"
+     }
+    }
+   ]
+  }
+ ],
+ "failedRuns": []
+}

@@ -20,7 +20,7 @@ include { FINAL_STATUS } from '../subworkflows/local/final_status'
 include { LF_LINE_ENDINGS as LF_BASELINE } from '../subworkflows/local/lf_line_endings'
 include { LF_LINE_ENDINGS as LF_AGENT } from '../subworkflows/local/lf_line_endings'
 include { DECLARE_V2 } from '../subworkflows/local/declare_v2'
-include { baseRecordProblem ; datasetsSdrf ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; readDeliverable ; retireStaleFolder ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
+include { baseRecordProblem ; datasetsSdrf ; existingSdrf ; isTrue ; publishedRecord ; qcFiles ; qcPublicDir ; readDeliverable ; retireStaleFolder ; retireStaleRecord ; softwareVersionsToYAML ; verdictOf } from '../subworkflows/local/utils_sdrf_agent'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -164,7 +164,7 @@ workflow SDRF_AGENTIC_ANNOTATOR {
         corpus_index = file(params.corpus_index ?: "${projectDir}/assets/corpus_index.tsv.gz")
         // --skip_undeliverable: no SDRF of a deposit whose runs cannot be listed could pass the coverage audit
         ch_start = isTrue(params.prefill)
-            ? SDRF_PREFILL(ch_pxd.map { pxd -> record(pxd: pxd, ontology_dir: ontology_dir, corpus_index: corpus_index, qc: qcFiles(pxd, params.qc_index)) }).filter { r ->
+            ? SDRF_PREFILL(ch_pxd.map { pxd -> record(pxd: pxd, ontology_dir: ontology_dir, corpus_index: corpus_index, qc: qcFiles(pxd, params.qc_index), qc_public: qcPublicDir(pxd, params.qc_public)) }).filter { r ->
                 def d = readDeliverable(r.deliverable)
                 if (isTrue(params.skip_undeliverable) && !d.deliverable) {
                     log.warn("--skip_undeliverable: ${r.pxd} skipped before annotation: ${d.reason}")

@@ -195,6 +195,16 @@ def qcFiles(pxd, indexDir) {
     return list.readLines().collect { line -> line.trim() }.findAll { line -> line }.collect { line -> line.startsWith('/') ? file(line) : list.parent.resolve(line).normalize() }.findAll { f -> f.exists() } as Set
 }
 
+// The folder of a PXD in the public PRIDE QC export (`--qc_public`): <root>/<PXD>/project.json and one mzQC per
+// run. null when there is no export or no project.json for the PXD, so the hints are optional per dataset.
+def qcPublicDir(pxd, rootDir) {
+    if (!rootDir) {
+        return null
+    }
+    def dir = file(rootDir as String).resolve(pxd as String)
+    return dir.resolve('project.json').exists() ? dir : null
+}
+
 // The deliverable check of SDRF_PREFILL (bin/sdrf_deliverable.py): [deliverable: boolean, reason: string].
 // A missing or unreadable check counts as deliverable, so it never drops a dataset.
 def readDeliverable(path) {
