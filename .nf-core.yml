@@ -49,3 +49,5 @@ lint:
   modules_config: false
   nf_test_content: false
   pipeline_name_conventions: false
+  nextflow_config:
+    - custom_config

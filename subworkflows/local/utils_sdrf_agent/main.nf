@@ -371,101 +371,35 @@ def isBetter(base, refined) {
     return refined.confidence > base.confidence
 }
 
-// Safely access optional manifest field on review records (unit tests may omit manifest)
-def manifestOf(rec) {
-    if (!rec) {
-        return null
-    }
-    try {
-        return rec.manifest
-    }
-    catch (_e: Exception) {
-        return null
-    }
-}
-
-// Count non-empty entries in <pxd>.evidence.json `uncertainties` array (0 when absent or unreadable)
-def readUncertainties(manifest) {
-    if (!manifest) {
-        return 0
-    }
-    try {
-        def f = (manifest instanceof java.nio.file.Path) ? manifest : file(manifest as String)
-        if (!f.exists()) {
-            return 0
-        }
-        def json = new groovy.json.JsonSlurper().parseText(f.text)
-        if (json instanceof Map && json.uncertainties instanceof List) {
-            return (json.uncertainties as List).findAll { item -> item != null && item.toString().trim() }.size()
-        }
-        return 0
-    }
-    catch (_e: Exception) {
-        return 0
-    }
-}
-
-// Bi-directional Stage-3 escalation router: escalate on FAIL, PASS below confidence threshold, or non-empty manifest uncertainties.
-// A PASS report that the provenance record holds as a FAIL (`recorded`, see readReview) escalates as `review_refused`.
-def escalationTrigger(reviewPath, manifestPath, confThreshold, checkUncertainty, recorded = null) {
-    def rev = readReview(reviewPath, recorded)
-    def uncCount = readUncertainties(manifestPath)
-    def reasons = []
-    if (rev.verdict != 'PASS') {
-        reasons << (rev.refused ? 'review_refused' : 'fail')
-    }
-    else {
-        if (confThreshold > 0 && rev.confidence < confThreshold) {
-            reasons << 'low_conf'
-        }
-        if (checkUncertainty && uncCount > 0) {
-            reasons << 'uncertainties'
-        }
-    }
-    return [
-        escalate: !reasons.isEmpty(),
-        reason: reasons ? reasons.join('+') : 'none',
-        verdict: rev.verdict,
-        confidence: rev.confidence,
-        uncertainties: uncCount,
-    ]
-}
-
-// Monotonic regression guard for escalated revisions (judges only verdict, run coverage,
-// reviewer confidence, and resolved uncertainties — never penalises resetting unverified guesses to `not available`).
+// Regression guard of the revise round, whose input review (`prev`) did not pass: the revised SDRF's review
+// (`cand`) replaces it unless it lost run coverage. Without a review of the revised SDRF there is no final review.
 def chooseNonRegressing(prev, cand, candStage = 'revised', fallbackStage = 'fallback_initial', covMin = 0.95) {
-    def pScore = scoreOf(prev)
     if (!cand) {
-        return (pScore.verdict == 'PASS')
-            ? [chosen: prev, stage: fallbackStage]
-            : [chosen: null, stage: 'no_review']
+        return [chosen: null, stage: 'no_review']
     }
-    if (pScore.verdict != 'PASS') {
-        def cFailScore = scoreOf(cand)
-        // Coverage that could not be measured (a failed PRIDE lookup) is no evidence of a regression for a revision
-        // that passed its review; for one that did not pass, it does not show the revision is better either.
-        def unmeasured = cFailScore.coverage == null
-        if (covMin > 0 && pScore.coverage != null && pScore.coverage >= covMin && (unmeasured ? cFailScore.verdict != 'PASS' : cFailScore.coverage + 1e-6 < covMin)) {
-            return [chosen: prev, stage: fallbackStage]
-        }
-        if (pScore.coverage != null && (unmeasured ? cFailScore.verdict != 'PASS' : (cFailScore.verdict != 'PASS' && cFailScore.coverage + 1e-6 < pScore.coverage))) {
-            return [chosen: prev, stage: fallbackStage]
-        }
-        return [chosen: cand, stage: candStage]
-    }
+    def pScore = scoreOf(prev)
     def cScore = scoreOf(cand)
-    if (cScore.verdict != 'PASS') {
+    // Coverage that could not be measured (a failed PRIDE lookup) is no evidence of a regression for a revision
+    // that passed its review; for one that did not pass, it does not show the revision is better either.
+    def unmeasured = cScore.coverage == null
+    if (covMin > 0 && pScore.coverage != null && pScore.coverage >= covMin && (unmeasured ? cScore.verdict != 'PASS' : cScore.coverage + 1e-6 < covMin)) {
         return [chosen: prev, stage: fallbackStage]
     }
-    if (pScore.coverage != null && (cScore.coverage == null || cScore.coverage < pScore.coverage)) {
+    if (pScore.coverage != null && (unmeasured ? cScore.verdict != 'PASS' : (cScore.verdict != 'PASS' && cScore.coverage + 1e-6 < pScore.coverage))) {
         return [chosen: prev, stage: fallbackStage]
     }
-    def pUnc = readUncertainties(manifestOf(prev))
-    def cUnc = readUncertainties(manifestOf(cand))
-    if (cScore.confidence > pScore.confidence || (cScore.confidence >= pScore.confidence && cUnc < pUnc)) {
-        return [chosen: cand, stage: candStage]
-    }
-    return [chosen: prev, stage: fallbackStage]
+    return [chosen: cand, stage: candStage]
+}
+
+// The outcome of the revise round of a first review that did not pass (`prev`), given the review of the revised
+// SDRF (`rev1`, null when it did not finish) and whether the revise agent wrote its files (`ran1`): the review the
+// summary reports (`chosen`, null for no_review) and its `stage`, whether a revise round ran (`revised`), and the
+// last review that the guard keeps (`last`, null when there is none: such a FAIL is never stamped). A revise round
+// that wrote no files leaves the first review as the outcome, unrevised.
+def reviseOutcome(prev, rev1, ran1, covMin) {
+    def g = chooseNonRegressing(prev, rev1, 'revised', 'fallback_initial', covMin)
+    def revised = (ran1 || rev1) ? true : false
+    return [stage: revised ? g.stage : 'initial', chosen: revised ? g.chosen : prev, revised: revised, last: g.chosen]
 }
 
 // Underlying model family of a `<provider>/<model>` identifier, even when routed behind one gateway (bedrock/, ebi/, openrouter/)
@@ -513,20 +447,15 @@ def modelFamily(modelStr) {
     return 'unknown'
 }
 
-// Warn (or abort when --require_cross_family_review is true) if review_model shares a family with any active producer/escalator
+// Warn (or abort when --require_cross_family_review is true) if review_model shares a family with annotate_model,
+// the model of the annotate, refine and revise agents
 def checkCrossFamilyReview() {
     def annModel = (params.annotate_model ?: params.model) as String
     def revModel = (params.review_model ?: params.model) as String
-    def escModel = (params.escalate_model ?: annModel) as String
-    def esc2Model = (params.escalate_2_model ?: escModel) as String
     def annFam = modelFamily(annModel)
     def revFam = modelFamily(revModel)
-    def escFam = modelFamily(escModel)
-    def esc2Fam = modelFamily(esc2Model)
     def strict = isTrue(params.require_cross_family_review)
-    def rawMaxRev = isTrue(params.revise) ? (params.max_revise as Integer) : 0
-    def effectiveMaxRev = isTrue(params.refine) ? Math.min(rawMaxRev, 1) : rawMaxRev
-    def multiConfigured = (params.annotate_model || params.review_model || params.escalate_model || (effectiveMaxRev >= 2 && params.escalate_2_model) || strict)
+    def multiConfigured = (params.annotate_model || params.review_model || strict)
     if (!multiConfigured) {
         return null
     }
@@ -536,22 +465,6 @@ def checkCrossFamilyReview() {
     }
     else if (revFam == annFam) {
         clashes << "review_model (${revModel}, family=${revFam}) shares family with annotate_model (${annModel}, family=${annFam})"
-    }
-    if (effectiveMaxRev >= 1) {
-        if (escFam == 'unknown') {
-            clashes << "unrecognized model family for escalate_model (${escModel}, family=${escFam})"
-        }
-        else if (revFam != 'unknown' && revFam == escFam && (params.escalate_model || strict)) {
-            clashes << "review_model (${revModel}, family=${revFam}) shares family with escalate_model (${escModel}, family=${escFam})"
-        }
-    }
-    if (effectiveMaxRev >= 2) {
-        if (esc2Fam == 'unknown') {
-            clashes << "unrecognized model family for escalate_2_model (${esc2Model}, family=${esc2Fam})"
-        }
-        else if (revFam != 'unknown' && revFam == esc2Fam && (params.escalate_2_model || strict)) {
-            clashes << "review_model (${revModel}, family=${revFam}) shares family with escalate_2_model (${esc2Model}, family=${esc2Fam})"
-        }
     }
     if (clashes) {
         def msg = "Cross-family review check: ${clashes.join('; ')}. Same-family self-review misses ~33% of real defects."
@@ -563,13 +476,11 @@ def checkCrossFamilyReview() {
 }
 
 // The model of an agent stage as conf/base.config routes it: `annotate` (SDRF_ANNOTATE and SDRF_REFINE), `review`
-// (SDRF_REVIEW), `revise` (SDRF_REVISE of round 1, after a FAIL or an escalation) and `revise_2` (SDRF_REVISE of
-// round 2). The provenance record names it as the model of the stage's entry. tests/functions/stage_config.nf.test
-// fails when this and conf/base.config differ.
+// (SDRF_REVIEW) and `revise` (SDRF_REVISE, which runs on the annotate model). The provenance record names it as the
+// model of the stage's entry. tests/functions/stage_config.nf.test fails when this and conf/base.config differ.
 def stageModel(stage) {
     def annotate = params.annotate_model ?: params.model
-    def escalate = params.escalate_model ?: annotate
-    def models = [annotate: annotate, review: params.review_model ?: params.model, revise: escalate, revise_2: params.escalate_2_model ?: escalate]
+    def models = [annotate: annotate, review: params.review_model ?: params.model, revise: annotate]
     if (!models.containsKey(stage)) {
         error("Unknown agent stage: ${stage}")
     }
@@ -577,9 +488,9 @@ def stageModel(stage) {
 }
 
 // The thinking effort of an agent stage as conf/base.config sets it (`defaultThinkingLevel`), or null when the
-// stage runs at the runtime's default, which the provenance record then leaves out
+// stage runs at the runtime's default, which the provenance record then leaves out. The revise agent always does.
 def stageEffort(stage) {
-    def efforts = [annotate: params.annotate_effort, review: params.review_effort, revise: params.escalate_effort, revise_2: params.escalate_2_effort ?: params.escalate_effort]
+    def efforts = [annotate: params.annotate_effort, review: params.review_effort, revise: null]
     if (!efforts.containsKey(stage)) {
         error("Unknown agent stage: ${stage}")
     }
@@ -762,10 +673,8 @@ def softwareVersionsToYAML(rows) {
         (workflow.manifest.name): workflow.manifest.version,
         Nextflow: workflow.nextflow.version.toString(),
         agent_model: agent.model,
-        annotate_model: params.annotate_model ?: params.model,
-        review_model: params.review_model ?: params.model,
-        escalate_model: params.escalate_model ?: (params.annotate_model ?: params.model),
-        escalate_2_model: params.escalate_2_model ?: (params.escalate_model ?: (params.annotate_model ?: params.model)),
+        annotate_model: stageModel('annotate'),
+        review_model: stageModel('review'),
         agent_api_provider: agent.apiProvider,
         agent_container: agent.container,
     ]

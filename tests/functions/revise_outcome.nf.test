@@ -1,0 +1,104 @@
+nextflow_function {
+
+    name "Test the outcome of the revise round of a first review that did not pass"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "reviseOutcome"
+    tag "unit"
+
+    test("a revision that passes replaces the failed review") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000001', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_half.json")]
+                input[1] = [pxd: 'PXD000001', review: file("\${data}/review_pass_fenced.json"), coverage: file("\${data}/coverage_full.json")]
+                input[2] = true
+                input[3] = 0.0
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'revised'
+            assert function.result.revised == true
+            assert function.result.chosen.review.toString().endsWith('/review_pass_fenced.json')
+            assert function.result.last.review.toString().endsWith('/review_pass_fenced.json')
+        }
+    }
+
+    test("a failed revision with more coverage replaces the failed review") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000004', review: file("\${data}/review_not_json.json"), coverage: file("\${data}/coverage_half.json")]
+                input[1] = [pxd: 'PXD000004', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_full.json")]
+                input[2] = true
+                input[3] = 0.0
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'revised'
+            assert function.result.chosen.review.toString().endsWith('/review_fail.json')
+        }
+    }
+
+    test("a revision whose review did not finish has no final review") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000005', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_half.json")]
+                input[1] = null
+                input[2] = true
+                input[3] = 0.0
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'no_review'
+            assert function.result.revised == true
+            assert function.result.chosen == null
+            assert function.result.last == null
+        }
+    }
+
+    test("a revise agent that wrote no files leaves the first review, unrevised and never stamped") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000007', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_half.json")]
+                input[1] = null
+                input[2] = null
+                input[3] = 0.0
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'initial'
+            assert function.result.revised == false
+            assert function.result.chosen.review.toString().endsWith('/review_fail.json')
+            assert function.result.last == null
+        }
+    }
+
+    test("a passing revision that lost coverage below the minimum falls back to the failed review") {
+        when {
+            function {
+                """
+                def data = "${projectDir}/tests/data"
+                input[0] = [pxd: 'PXD000014', review: file("\${data}/review_fail.json"), coverage: file("\${data}/coverage_full.json")]
+                input[1] = [pxd: 'PXD000014', review: file("\${data}/review_pass.json"), coverage: file("\${data}/coverage_half.json")]
+                input[2] = true
+                input[3] = 0.95
+                """
+            }
+        }
+        then {
+            assert function.result.stage == 'fallback_initial'
+            assert function.result.revised == true
+            assert function.result.chosen.review.toString().endsWith('/review_fail.json')
+        }
+    }
+}

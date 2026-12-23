@@ -152,3 +152,10 @@ Audit findings from [#12](https://github.com/bigbio/sdrf-agentic-annotator/issue
   `<PXD>/baseline/<PXD>.baseline.sdrf.tsv`. Revise round 2 now goes to `<PXD>/revised_2/`, and refine
   mode publishes the chosen SDRF's evidence manifest, review and coverage report next to it.
 - New key-free CI job with nf-test unit tests for samplesheet parsing, the summary and the refine gate.
+
+### `Removed`
+
+- Escalation: `--escalate_model`, `--escalate_2_model`, `--escalate_effort`, `--escalate_2_effort`, `--escalate_below_confidence` and `--escalate_on_uncertainty`, and `escalation_summary.tsv`. Only a review that does not pass (a PASS report that `sdrf-tools` refused included) gets a revise round, as with the old defaults. The revise agent runs on the annotate model (`--annotate_model`, else `--model`) at the runtime's default effort, and the provenance record names that model. `software_versions.yml` no longer lists `escalate_model` and `escalate_2_model`.
+- The second revise round: `--max_revise` is `0` or `1`, and `<PXD>/revised_2/` is no longer written. The regression guard now only compares a revision with a failed review. `summary.tsv` is built from the guard's outcome in `REVIEW_REVISE` instead of running the guard a second time, with the same columns and values.
+- The nf-core institutional configs (`includeConfig` of `nfcore_custom.config`, `--custom_config_version`, `--custom_config_base` and the `--config_profile_*` parameters), which this pipeline does not use.
+- `bin/sdrf_results.py`, which nothing called.
