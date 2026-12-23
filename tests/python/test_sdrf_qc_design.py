@@ -238,11 +238,12 @@ def test_two_sdrf_project_judges_only_the_runs_of_each_sdrf(tmp_path):
     assert "judge all runs" not in qd.checks_markdown(liver, d)
 
 
-def test_sdrf_without_files_in_the_export_falls_back_to_all_runs(tmp_path):
+def test_sdrf_without_files_in_the_export_gets_no_notes(tmp_path):
+    # the other runs of the project may belong to another SDRF (PXD077510: label-free liver next to TMTpro16 heart)
     d = _tmt_project(tmp_path)
     sdrf = _sdrf(tmp_path / "x.sdrf.tsv", [LF_LABEL] * 2, files=["other1.raw", "other2.raw"])
     md = qd.checks_markdown(sdrf, d)
-    assert "judge all runs of the project" in md and "4 of 4" in md
+    assert "None of the SDRF's data files has QC" in md and "4 of 4" not in md and "\n- " not in md
 
 
 def test_tmt_sdrf_without_reporter_ions_is_noted(tmp_path):

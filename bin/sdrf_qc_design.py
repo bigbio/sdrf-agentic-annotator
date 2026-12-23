@@ -496,7 +496,9 @@ def checks_markdown(sdrf_path, data):
         return ""
     lines = ["## Raw-file design hints against the SDRF (PRIDE QC, advisory)", "", ADVISORY, ""]
     if not scoped:
-        lines += ["None of the SDRF's data files has QC in the export: the notes judge all runs of the project.", ""]
+        # The project's other runs may belong to another SDRF of the same project, so they are not judged
+        lines += ["None of the SDRF's data files has QC in the export: no note (the project's other runs may belong to another SDRF)."]
+        return "\n".join(lines) + "\n"
     lines += [f"- {n}" for n in notes] or ["No advisory note: the SDRF's label and acquisition method agree with the raw-file hints."]
     return "\n".join(lines) + "\n"
 

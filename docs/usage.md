@@ -256,7 +256,7 @@ Two optional sources add what the raw files show, per dataset; a dataset with no
   differ from the majority. The export marks this evidence as exploratory, so the sheet tells the agent to confirm
   it against the paper and never to write a label or channel from it alone. The checks get advisory notes, which
   never fail the review on their own. They judge only the runs of the files the SDRF lists in `comment[data file]`
-  (a project can have several SDRFs); when none of them has QC, all runs of the project, and the checks say so. A
+  (a project can have several SDRFs); when none of them has QC, there is no note, and the checks say so. A
   note is added when the SDRF says label free but most runs carry reporter ions; uses channels without reporter
   signal or more channels than carry signal; has isobaric labels but no run shows reporter ions, and MS2 is high
   resolution in most runs (low-resolution MS2 is usually an MS3/SPS design); states another acquisition method; or
