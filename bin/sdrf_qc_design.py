@@ -40,6 +40,11 @@ LABEL_PAIRS = [
     ("TMT tag (tagged vs untagged)", 229.1629),
     ("TMTpro or iTRAQ 8-plex tag (tagged vs untagged)", 304.2071),
 ]
+# Pairs of heavy-label states (metabolic or chemical), as opposed to tagged vs untagged peptides
+HEAVY_LABELS = {name for name, mass in LABEL_PAIRS if mass < 20}
+HEAVY_MAJORITY = 0.75  # label-free sets show a heavy signature in at most about a third of their runs
+HEAVY_MIN_RUNS = 3  # a signature in 2 of 2 runs is seen in labelled-tag and label-free sets alike
+SDRF_HEAVY = re.compile(r"silac|dimethyl|\b(?:light|medium|heavy)\b|13c|15n|2h", re.I)
 NOT_LABELS = {"isotope-like", "adduct-like"}
 CAP = 10
 RULES = (
@@ -333,7 +338,8 @@ def sheet_markdown(data):
     if labels:
         lines += ["", "### Isotopic-label signatures", "",
                   "High-support precursor mass differences that match the mass between two label states of one peptide "
-                  "(SILAC, dimethyl, tag vs no tag). A real labelling design shows them in most runs with high support.", "",
+                  "(SILAC, dimethyl, tag vs no tag). A signature in a minority of runs is typical of label-free data; one in "
+                  "most runs, with high support, suggests labelling.", "",
                   "| signature | delta (Da) | runs | median spectra |", "|---|---|---|---|"]
         for name, (mass, n, support) in sorted(labels.items(), key=lambda kv: -kv[1][1]):
             lines.append(f"| {name} | {mass:.4f} | {n}/{len(shifted)} | {support:.0f} |")
@@ -388,21 +394,41 @@ def _has_signal(channel, signal):
     return channel.isdigit() and (channel + "N" in signal or channel + "C" in signal)
 
 
+def _sdrf_runs(rows, data):
+    """The project's runs restricted to the files the SDRF lists (a project can have several SDRFs), and whether
+    that was possible: with no SDRF file among the runs, all runs and False."""
+    h = [c.strip().lower() for c in rows[0]]
+    if "comment[data file]" not in h:
+        return data, False
+    i = h.index("comment[data file]")
+    files = {_key(r[i]) for r in rows[1:] if i < len(r) and r[i].strip()}
+    runs = [r for r in data["runs"] if _key(r["file"]) in files]
+    if not runs:
+        return data, False
+    return dict(data, runs=runs, qc_runs=len(runs)), True
+
+
 def compare(sdrf_path, data):
     """Advisory notes where the SDRF's label or acquisition method disagrees with strong raw-file evidence."""
+    return compare_scoped(sdrf_path, data)[0]
+
+
+def compare_scoped(sdrf_path, data):
+    """(notes, scoped): the notes judge only the runs of the SDRF's data files; scoped is False when none of
+    them has QC and the whole project was judged instead."""
     if not data:
-        return []
+        return [], False
     with open(sdrf_path, newline="", encoding="utf-8-sig", errors="replace") as fh:
         rows = list(csv.reader(fh, delimiter="\t"))
     if not rows:
-        return []
+        return [], False
+    data, scoped = _sdrf_runs(rows, data)
     notes = []
     labels = _sdrf_labels(rows)
     channels = list(dict.fromkeys(c for c in map(_channel, labels) if c))
     with_rep = _with_reporter(data)
     pos = [r for r in with_rep if _run_positive(r)]
     sets = reagent_sets(data)
-    low = " " + LOW_RES if _mostly_low_resolution(data) else ""
     if labels and all("label free" in x.lower() for x in labels) and with_rep and len(pos) > len(with_rep) / 2:
         best = max(sets.items(), key=lambda kv: (kv[1]["positive"], kv[1]["fraction"]))
         notes.append(f"comment[label] is label free, but {len(pos)} of {len(with_rep)} runs with reporter evidence are "
@@ -410,8 +436,10 @@ def compare(sdrf_path, data):
                      f"{', '.join(best[1]['signal'])}): check whether the samples were isobarically labelled.")
     if channels and with_rep:
         if not pos:
-            notes.append(f"comment[label] has {len(channels)} isobaric channels, but there is no reporter-ion signal in any "
-                         f"of {len(with_rep)} runs with reporter evidence: check the label.{low}")
+            # low-resolution MS2 is usually an MS3/SPS design whose reporters the 10 ppm match does not see
+            if not _mostly_low_resolution(data):
+                notes.append(f"comment[label] has {len(channels)} isobaric channels, but there is no reporter-ion signal in "
+                             f"any of {len(with_rep)} runs with reporter evidence (high-resolution MS2): check the label.")
         else:
             signal = {c for s in sets.values() for c in s["signal"]}
             silent = [c for c in channels if not _has_signal(c, signal)]
@@ -422,6 +450,7 @@ def compare(sdrf_path, data):
             if len(channels) > most:
                 notes.append(f"comment[label] uses {len(channels)} channels, but at most {most} reporter channels carry "
                              "signal in any reagent set: check the plex.")
+    notes += _heavy_label_notes(labels, data)
     h = [c.strip().lower() for c in rows[0]]
     if "comment[data file]" in h and "comment[proteomics data acquisition method]" in h:
         i_file, i_acq = h.index("comment[data file]"), h.index("comment[proteomics data acquisition method]")
@@ -437,17 +466,39 @@ def compare(sdrf_path, data):
         for (sdrf_value, qc_value), files in groups.items():
             notes.append(f"comment[proteomics data acquisition method] is {_nt(sdrf_value)}, but the raw files suggest "
                          f"{qc_value} (inferred) for {len(files)} file{'s' if len(files) > 1 else ''}: {_names(files)}.")
-    return notes
+    return notes, scoped
+
+
+def _heavy_label_notes(labels, data):
+    """A heavy-label signature in most (and at least 3) runs of an SDRF without a SILAC or dimethyl label. The
+    reverse (SILAC labels, no signature) is not noted: the shift search misses too many real SILAC designs."""
+    shifted = len([r for r in data["runs"] if r.get("mzqc")])
+    heavy = {k: v for k, v in label_signatures(data).items() if k in HEAVY_LABELS}
+    sdrf_heavy = any(SDRF_HEAVY.search(x) for x in labels)
+    if not labels or not shifted:
+        return []
+    if not sdrf_heavy:
+        strong = [(k, v) for k, v in heavy.items() if v[1] >= HEAVY_MIN_RUNS and v[1] >= HEAVY_MAJORITY * shifted]
+        if strong:
+            name, (mass, n, support) = max(strong, key=lambda kv: (kv[1][1], kv[1][2]))
+            return [f"comment[label] has no SILAC or dimethyl label, but the isotopic-label signature {name} "
+                    f"({mass:.4f} Da) is in {n}/{shifted} runs with QC (median {support:.0f} spectra): this suggests "
+                    "metabolic or chemical isotopic labelling; check the paper."]
+    return []
 
 
 def checks_markdown(sdrf_path, data):
     if not data:
         return ""
     try:
-        notes = compare(sdrf_path, data)
+        notes, scoped = compare_scoped(sdrf_path, data)
     except (OSError, IndexError, csv.Error):
         return ""
     lines = ["## Raw-file design hints against the SDRF (PRIDE QC, advisory)", "", ADVISORY, ""]
+    if not scoped:
+        # The project's other runs may belong to another SDRF of the same project, so they are not judged
+        lines += ["None of the SDRF's data files has QC in the export: no note (the project's other runs may belong to another SDRF)."]
+        return "\n".join(lines) + "\n"
     lines += [f"- {n}" for n in notes] or ["No advisory note: the SDRF's label and acquisition method agree with the raw-file hints."]
     return "\n".join(lines) + "\n"
 

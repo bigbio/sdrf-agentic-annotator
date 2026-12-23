@@ -255,8 +255,13 @@ Two optional sources add what the raw files show, per dataset; a dataset with no
   an isotopic label pair (SILAC, dimethyl, tag vs no tag) apart from the other recurrent shifts, and the runs that
   differ from the majority. The export marks this evidence as exploratory, so the sheet tells the agent to confirm
   it against the paper and never to write a label or channel from it alone. The checks get advisory notes, which
-  never fail the review on their own, when the SDRF says label free but most runs carry reporter ions, uses
-  channels without reporter signal or more channels than carry signal, or states another acquisition method.
+  never fail the review on their own. They judge only the runs of the files the SDRF lists in `comment[data file]`
+  (a project can have several SDRFs); when none of them has QC, there is no note, and the checks say so. A
+  note is added when the SDRF says label free but most runs carry reporter ions; uses channels without reporter
+  signal or more channels than carry signal; has isobaric labels but no run shows reporter ions, and MS2 is high
+  resolution in most runs (low-resolution MS2 is usually an MS3/SPS design); states another acquisition method; or
+  has no SILAC or dimethyl label while one heavy-label signature is in at least 75% of the runs and in 3 or more.
+  SILAC labels without a signature get no note: the shift search misses many real SILAC designs.
   Only the design metrics of each mzQC are kept in memory, one file at a time.
 
 ### Pattern cards
