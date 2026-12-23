@@ -16,7 +16,12 @@ agent SDRF_REVISE {
         to `revised/` and fix them there; if `samples.tsv` or `technical.tsv` is missing, write it from the SDRF
         first. If there is no `runs.tsv` and the SDRF has a column whose values differ between the runs of one
         source, write `revised/runs.tsv` from the SDRF before you rebuild, so the rebuild keeps those per-file values.
-        In Step 9, also run `sdrf-tools check` on the SDRF and fix every issue it reports. The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
+        In Step 9, also run `sdrf-tools check` on the SDRF and fix every real issue it reports. The SDRF is meant for bigbio/sdrf-annotated-datasets: run Step 9's `sdrf-tools rules` too when the image has it (`sdrf-tools rules --help` succeeds) and fix its blockers; otherwise skip it and say so in `<PXD>.validation.txt`.
+        If it calls an accession hallucinated or not found, look the accession up yourself (UNIMOD in
+        https://www.unimod.org/obo/unimod.obo, other ontologies in OLS): a checker that cannot resolve an
+        accession is not evidence that the accession is wrong. Keep an accession that exists and names the
+        value, and record the check message and your lookup in the evidence manifest.
+        Never delete a correct accession to make the check pass.
         Do not download a deposited file larger than ${params.max_fetch_bytes} bytes. For MaxQuant, read
         mqpar.xml and the small result tables, not msms.txt; of a large result table read only the header.
         `evidence/` is a read-only link too: save anything you download under `revised/downloads/` instead, and
