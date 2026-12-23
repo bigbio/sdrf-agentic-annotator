@@ -229,6 +229,18 @@ def section(sdrf, record=None, params=None, cards=None):
     return "\n".join(out) + "\n"
 
 
+# The label rule lives in sdrf-skills (tools.label_rules, run by `sdrf-tools rules`), which also reads labelling
+# characteristics columns. Use it when the pinned sdrf-skills has it; the copy above serves an image that predates it.
+try:
+    from tools import label_rules as _shared
+except ImportError:
+    _shared = None
+if _shared is not None and hasattr(_shared, "position_findings"):
+    label_classes, is_label_free, record_classes = _shared.label_classes, _shared.is_label_free, _shared.record_classes
+    mqpar_classes, params_classes = _shared.mqpar_classes, _shared.params_classes
+    problems, position_findings, position_problems = _shared.problems, _shared.position_findings, _shared.position_problems
+
+
 def main(argv):
     if not argv:
         print(__doc__, file=sys.stderr)

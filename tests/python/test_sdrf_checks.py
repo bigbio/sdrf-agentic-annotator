@@ -113,3 +113,9 @@ def test_the_hash_is_of_the_content_with_crlf_folded_to_lf(tmp_path):
     text = sdrf_checks.report(p, record=None, run=lambda cmd: (0, ""))
     assert hashlib.sha256(b"source name\tcomment[data file]\na\ta.raw\n").hexdigest() in text
     assert hashlib.sha256(p.read_bytes()).hexdigest() not in text
+
+
+def test_report_has_an_organism_part_section(tmp_path, monkeypatch):
+    monkeypatch.setattr(sdrf_checks.sdrf_organism_part, "section", lambda sdrf: "## Organism part (sdrf-tools rules)\n\nBLOCKER: z\n")
+    text = sdrf_checks.report(write(tmp_path), run=lambda cmd: (0, "ok"))
+    assert "## Organism part (sdrf-tools rules)" in text and "BLOCKER: z" in text

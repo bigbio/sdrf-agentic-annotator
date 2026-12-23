@@ -20,6 +20,7 @@ import sdrf_design
 import sdrf_channel
 import sdrf_identity
 import sdrf_label
+import sdrf_organism_part
 import sdrf_patterns
 
 TIMEOUT = 600
@@ -101,6 +102,7 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
         cards = None
     kw = {"cards": cards} if cards else {}  # findings name the pattern card that explains them
     out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None, **kw))
+    out.append(sdrf_organism_part.section(sdrf))
     out.append(sdrf_channel.section(sdrf, **kw))
     out.append(sdrf_design.section(sdrf, **kw))
     return "\n".join(out)

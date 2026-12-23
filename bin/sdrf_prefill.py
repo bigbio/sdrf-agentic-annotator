@@ -34,6 +34,14 @@ ACQUISITION = (
 )
 # Deposited search outputs that `sdrf-tools search-params` can read
 SEARCH_PARAMS = re.compile(r"(^|/)(mqpar\.xml|parameters\.txt|fragger\.params|summary\.txt)$|\.(msf|pdresult)$|diann.*\.log$|report\.log\.txt$", re.IGNORECASE)
+# Record values that name no tissue are never a prefilled organism part (the corpus rule of `sdrf-tools rules`);
+# `not applicable` is left to the agent, which knows whether the organism has anatomical parts.
+try:
+    from tools.organism_part import BLOCKED as PLACEHOLDER_PARTS
+except ImportError:  # a pinned sdrf-skills that predates the rule
+    PLACEHOLDER_PARTS = {"", "not available", "cell culture", "cell", "cells", "cell line", "primary cell", "culture medium",
+                         "cell suspension culture"}
+PLACEHOLDER_PARTS = set(PLACEHOLDER_PARTS) | {"not applicable"}
 RESULT_FILES = re.compile(r"\.(mzid|mztab)(\.gz)?$|\.pride\.mztab\.gz$|\.xml(\.gz)?$", re.IGNORECASE)
 
 
@@ -109,7 +117,8 @@ def prefill(evidence, dissociation=None, params=None):
         "note": "Values from the PRIDE record (basis 'record') are stated by the submitter's deposit. Values with basis 'text' were found by a pattern in the free text: confirm them. A field that is missing here was not stated; do not assume it.",
         "organism": organisms(record),
         "instrument": [fact(i.get("name"), "pride.json:instruments", accession=i.get("accession")) for i in record.get("instruments") or []],
-        "organism_part": [fact(p.get("name"), "pride.json:organismParts", accession=p.get("accession")) for p in record.get("organismParts") or []],
+        "organism_part": [fact(p.get("name"), "pride.json:organismParts", accession=p.get("accession")) for p in record.get("organismParts") or []
+                          if (p.get("name") or "").strip().lower() not in PLACEHOLDER_PARTS],
         "disease": [fact(d.get("name"), "pride.json:diseases", accession=d.get("accession")) for d in record.get("diseases") or []],
         "experiment_type": [fact(e.get("name"), "pride.json:experimentTypes", accession=e.get("accession")) for e in record.get("experimentTypes") or []],
         "cleavage_agent": enzymes,

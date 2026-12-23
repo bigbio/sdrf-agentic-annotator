@@ -287,3 +287,14 @@ def test_the_suggested_split_names_every_declared_residue(tmp_path):
     cell = "NT=iTRAQ4plex;AC=UNIMOD:214;TA=K,Y;PP=Any N-term;MT=Fixed"
     found = sdrf_label.position_problems(sdrf(tmp_path, [("s1", TMT, cell, "a.raw")]))
     assert "TA=K,Y in one column" in found[0] and "TA=K,Y,N-term" in found[0]
+
+
+def test_a_labelling_characteristics_column_contradicts_label_free_with_the_shared_rule(tmp_path):
+    # the shared rule (sdrf-skills tools.label_rules) also reads characteristics columns that name a label
+    shared = pytest.importorskip("tools.label_rules")
+    if not hasattr(shared, "position_findings"):
+        pytest.skip("the pinned sdrf-skills predates the shared label rule")
+    p = tmp_path / "PXD1.sdrf.tsv"
+    p.write_text("source name\tcharacteristics[label]\tcomment[label]\tcomment[data file]\n"
+                 f"s1\tSILAC heavy\t{LF}\ta.raw\n")
+    assert [k for k, _ in sdrf_label.problems(p)] == ["characteristics"]
