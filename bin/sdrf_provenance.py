@@ -29,7 +29,9 @@ step that produced the reviewed SDRF, then the review entry. STEP is how the SDR
   revise    RECORD continued: a revise entry with the cells changed from PREVIOUS (the SDRF that the
             last review covered). It addresses every open finding of the reviews of PREVIOUS without a
             resolution: the revise agent says what it did per finding only in prose (revision.md), so
-            the record says that each finding was acted on, never that it was fixed. A revise that left
+            the record says that each finding was acted on, never that it was fixed. Every changed
+            value gets one reason, a note naming those findings and revision.md, so the entry passes
+            `provenance check --require-reasons`; which finding led to which cell stays in revision.md. A revise that left
             the SDRF as the record ends gets no entry (sdrf-tools refuses a changing step that changed
             nothing): only the review is appended, and when it is a PASS it addresses those findings
             instead (the same content passed an independent review); after a FAIL they stay open for
@@ -261,6 +263,12 @@ def report_findings(report):
     return result
 
 
+def revise_reason(pxd, addresses):
+    """The reason of every value a revise changed (`--reason-default`): the agent ties cells to findings only in prose."""
+    which = f"the open review findings {', '.join(addresses)}" if addresses else "the review of the previous SDRF (no open finding)"
+    return f"note:revise acting on {which}; what changed for which finding is in {pxd}.revision.md"
+
+
 def open_findings(record_path, version):
     """ENTRY:FINDING of the open findings of this pipeline's reviews of the content the record ends with.
 
@@ -384,7 +392,8 @@ def review(args):
             print(f"{args.pxd}: the revise changed nothing in the SDRF; no revise entry")
         else:
             addresses = open_findings(record, args.version)
-            append(args.sdrf, record, "--step", "revise", *producer, "--diff-from", args.previous, "--evidence", args.manifest, *(["--addresses", *addresses] if addresses else []))
+            append(args.sdrf, record, "--step", "revise", *producer, "--diff-from", args.previous, "--evidence", args.manifest, *(["--addresses", *addresses] if addresses else []),
+                   "--reason-default", revise_reason(args.pxd, addresses))
     elif step == "refine":
         if not args.baseline:
             raise ProvenanceError("--step refine needs --baseline")
