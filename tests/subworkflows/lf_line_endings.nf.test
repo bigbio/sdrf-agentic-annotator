@@ -17,7 +17,7 @@ nextflow_workflow {
                 def cr = file("${outputDir}/cr/PXD000001.sdrf.tsv")
                 cr.parent.mkdirs()
                 cr.text = file("\${data}/PXD060757.sdrf.tsv").text.replace('\\n', '\\r')
-                // A manifest bound to the CR bytes (the digest of sdrf-tools, which folds only CRLF)
+                // A manifest bound to the CR bytes (the digest of sdrf-tools before sdrf-skills sha-16421b6, which folds only CRLF, or of an agent hashing raw bytes)
                 def cr2 = file("${outputDir}/cr2/PXD000002.sdrf.tsv")
                 cr2.parent.mkdirs()
                 cr2.text = cr.text
