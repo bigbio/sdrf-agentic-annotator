@@ -1,0 +1,58 @@
+nextflow_process {
+
+    name "Test process SDRF_DATASETS_TREE"
+    script "modules/local/sdrf_datasets_tree/main.nf"
+    process "SDRF_DATASETS_TREE"
+    config "./sdrf_datasets_tree.config"
+    tag "unit"
+
+    // A stand-in curl (tests/data/datasets_tree/fakebin) answers both api.github.com requests and shows in its answer
+    // whether the request sent GITHUB_TOKEN as an Authorization header
+    test("GITHUB_TOKEN in the task's environment is sent with both requests") {
+
+        when {
+            params {
+                fake_bin = "${projectDir}/tests/data/datasets_tree/fakebin"
+                github_token = 'test-token'
+            }
+            process {
+                """
+                input[0] = 'bigbio/sdrf-annotated-datasets'
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0][0]
+            assertAll(
+                { assert process.success },
+                { assert path(out.commit.toString()).text.trim() == 'a' * 40 },
+                { assert path(out.sdrfs.toString()).readLines() == ['AUTH\tdatasets/AUTH/AUTH.sdrf.tsv'] },
+            )
+        }
+    }
+
+    test("without GITHUB_TOKEN, no Authorization header") {
+
+        when {
+            params {
+                fake_bin = "${projectDir}/tests/data/datasets_tree/fakebin"
+                github_token = ''
+            }
+            process {
+                """
+                input[0] = 'bigbio/sdrf-annotated-datasets'
+                """
+            }
+        }
+
+        then {
+            def out = process.out[0][0]
+            assertAll(
+                { assert process.success },
+                { assert path(out.commit.toString()).text.trim() == 'b' * 40 },
+                { assert path(out.sdrfs.toString()).readLines() == ['NOAUTH\tdatasets/NOAUTH/NOAUTH.sdrf.tsv'] },
+            )
+        }
+    }
+}

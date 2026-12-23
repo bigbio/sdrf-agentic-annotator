@@ -25,6 +25,20 @@ WORD = re.compile(r"(?<![a-z])(light|medium|heavy)(?![a-z])")
 KINDS = (("SILAC", re.compile(r"silac", re.I)), ("TMT", re.compile(r"tmt", re.I)), ("iTRAQ", re.compile(r"itraq", re.I)))
 
 
+def check_id(kind):
+    """The stable id of a finding kind, as pattern cards name it: channel.<kind, hyphenated>."""
+    return "channel." + kind.replace("_", "-").replace(" ", "-")
+
+
+def card_note(kind, cards):
+    """' (pattern card: <id>)' when a pattern card explains this kind of finding, else ''."""
+    cid = check_id(kind)
+    return f" (pattern card: {cards[cid]})" if cards and cid in cards else ""
+
+
+CHECK_IDS = frozenset(check_id(k) for k in ("file name", "one channel", "same sample", "duplicate modification"))
+
+
 def _read(sdrf):
     with open(sdrf, newline="", encoding="utf-8-sig", errors="replace") as fh:
         rows = list(csv.reader(fh, delimiter="\t"))
@@ -112,7 +126,8 @@ def problems(sdrf):
     return out
 
 
-def section(sdrf):
+def section(sdrf, cards=None):
+    """The channel section of the checks; `cards` maps check ids to pattern card ids (sdrf_patterns.check_map)."""
     found = problems(sdrf)
     out = ["## Channels (sdrf_channel.py)", ""]
     if not found:
@@ -128,7 +143,7 @@ def section(sdrf):
         out[2] = ("CHECK: the channels of these files are written as separate samples that nothing tells apart. Read the "
                   "methods: a pulse design shares one source name per file and gives each channel its own assay "
                   "name, a mix of different samples needs a characteristic that differs.")
-    out += [f"- {kind}: {text}" for kind, text in found]
+    out += [f"- {kind}: {text}{card_note(kind, cards)}" for kind, text in found]
     return "\n".join(out) + "\n"
 
 

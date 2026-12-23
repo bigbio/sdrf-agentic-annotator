@@ -18,7 +18,7 @@ PXD ──► SDRF_ANNOTATE ──► SDRF_COVERAGE ──► SDRF_REVIEW ──
 2. `SDRF_COVERAGE` checks every data file in the SDRF against the PRIDE deposit and measures how much of the deposit the SDRF covers.
 3. `SDRF_REVIEW` reviews the SDRF in a fresh context, with the coverage report. It uses the skill `sdrf-adversarial-review`.
 4. If the review fails, `SDRF_REVISE` fixes the findings, and `SDRF_REVIEW` reviews the revised SDRF again. This happens once by default and up to twice with `--max_revise 2`. Use `--revise false` to skip this step.
-5. `summary.tsv` lists the initial and final verdict, confidence and coverage of each PXD.
+5. `summary.tsv` lists the initial and final verdict, confidence and coverage of each PXD, and whether its passing SDRF was stamped into `final/` (`final_output`).
 
 > [!WARNING]
 > Nextflow agents are a preview feature. The syntax and behavior can change in future Nextflow releases.
@@ -63,8 +63,11 @@ To test the pipeline with one PXD, use `-profile test,docker`.
 [bigbio/sdrf-annotated-datasets](https://github.com/bigbio/sdrf-annotated-datasets) and only
 accepts the refined version if it is strictly better annotated (same independent review, scored
 on verdict/confidence + coverage, with coverage not worse). The samplesheet can give a
-`ref_sdrf` path per PXD, or the pipeline downloads the existing SDRF from `sdrf-annotated-datasets`
-with `sdrf-tools curated`.
+`ref_sdrf` path per PXD, or the pipeline downloads the existing SDRF and its provenance record
+from `sdrf-annotated-datasets`, both at one commit (this needs api.github.com, two requests per
+run, and raw.githubusercontent.com). A PXD that has no SDRF there, or whose published provenance record does
+not end with its SDRF, is skipped with an error before any agent runs: the refined SDRF's record could not
+continue it.
 
 ```bash
 nextflow run bigbio/sdrf-agentic-annotator -profile docker \

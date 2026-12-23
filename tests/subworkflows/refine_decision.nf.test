@@ -16,15 +16,18 @@ nextflow_workflow {
                 """
                 def data = "${projectDir}/tests/data"
                 def reviewed = { pxd, sdrf, review, coverage -> record(pxd: pxd, sdrf: file("\${data}/\${sdrf}"), manifest: file("\${data}/evidence.json"), review: file("\${data}/\${review}"), coverage: file("\${data}/\${coverage}")) }
+                // the baselines of PXD000001 (refined chosen) and PXD000002 (kept) have a published provenance record
+                def rec = file("\${data}/stamp/PXD060757.provenance.json")
+                def base = { r, withRecord -> r + record(base_record: withRecord ? rec : null) }
                 // PXD000001: FAIL -> PASS, accepted. PXD000002: both PASS, refined confidence lower, kept.
                 // PXD000003: refined PASS but coverage unverifiable, kept. PXD000004: no refined review, kept.
                 // PXD000005: FAIL -> PASS without a confidence, accepted.
                 input[0] = channel.of(
-                    reviewed.call('PXD000001', 'baseline.sdrf.tsv', 'review_fail.json', 'coverage_half.json'),
-                    reviewed.call('PXD000002', 'baseline.sdrf.tsv', 'review_pass.json', 'coverage_half.json'),
-                    reviewed.call('PXD000003', 'baseline.sdrf.tsv', 'review_fail.json', 'coverage_half.json'),
-                    reviewed.call('PXD000004', 'baseline.sdrf.tsv', 'review_pass.json', 'coverage_half.json'),
-                    reviewed.call('PXD000005', 'baseline.sdrf.tsv', 'review_fail.json', 'coverage_half.json'),
+                    base.call(reviewed.call('PXD000001', 'baseline.sdrf.tsv', 'review_fail.json', 'coverage_half.json'), true),
+                    base.call(reviewed.call('PXD000002', 'baseline.sdrf.tsv', 'review_pass.json', 'coverage_half.json'), true),
+                    base.call(reviewed.call('PXD000003', 'baseline.sdrf.tsv', 'review_fail.json', 'coverage_half.json'), false),
+                    base.call(reviewed.call('PXD000004', 'baseline.sdrf.tsv', 'review_pass.json', 'coverage_half.json'), false),
+                    base.call(reviewed.call('PXD000005', 'baseline.sdrf.tsv', 'review_fail.json', 'coverage_half.json'), false),
                 )
                 input[1] = channel.of(
                     reviewed.call('PXD000001', 'refined.sdrf.tsv', 'review_pass.json', 'coverage_full.json'),
@@ -32,6 +35,8 @@ nextflow_workflow {
                     reviewed.call('PXD000003', 'refined.sdrf.tsv', 'review_pass.json', 'coverage_error.json'),
                     reviewed.call('PXD000005', 'refined.sdrf.tsv', 'review_pass_no_confidence.json', 'coverage_full.json'),
                 )
+                // PXD000006: skipped before any agent ran (its published record cannot be continued)
+                input[2] = channel.of(record(pxd: 'PXD000006', reason: 'its provenance record has no entries'))
                 """
             }
         }
@@ -44,8 +49,13 @@ nextflow_workflow {
                 { assert decisions.collectEntries { pxd, d -> [pxd, d.chosen] } == [PXD000001: 'refined', PXD000002: 'baseline', PXD000003: 'baseline', PXD000004: 'baseline', PXD000005: 'refined'] },
                 { assert decisions.PXD000001.sdrf.endsWith('refined.sdrf.tsv') },
                 { assert decisions.PXD000002.sdrf.endsWith('baseline.sdrf.tsv') },
+                // a kept baseline carries its published record; a refined SDRF and a baseline without a record carry none
+                { assert decisions.PXD000002.provenance.endsWith("PXD060757.provenance.json") },
+                { assert decisions.PXD000001.provenance == null && decisions.PXD000004.provenance == null },
                 { assert verdicts.PXD000001.chosen == 'refined' },
                 { assert verdicts.PXD000004.refined == null },
+                { assert !decisions.containsKey('PXD000006') },
+                { assert verdicts.PXD000006.chosen == 'skipped' && verdicts.PXD000006.reason == 'its provenance record has no entries' },
                 { assert path(workflow.out.summary[0]).readLines() == [
                     'pxd\tbaseline_verdict\trefined_verdict\tchosen\tbaseline_coverage\trefined_coverage\tbaseline_confidence\trefined_confidence\tfinal_verdict',
                     'PXD000001\tFAIL\tPASS\trefined\t0.5\t1.0\t0.4\t0.9\tLOW_CONF',
@@ -53,6 +63,7 @@ nextflow_workflow {
                     'PXD000003\tFAIL\tPASS\tbaseline\t0.5\tunverifiable\t0.4\t0.9\tFAIL',
                     'PXD000004\tPASS\tn/a\tbaseline\t0.5\tn/a\t0.9\tn/a\tLOW_CONF',
                     'PXD000005\tFAIL\tPASS\trefined\t0.5\t1.0\t0.4\t-1.0\tLOW_CONF',
+                    'PXD000006\tn/a\tn/a\tskipped\tn/a\tn/a\tn/a\tn/a\tSKIPPED',
                 ] }
             )
         }

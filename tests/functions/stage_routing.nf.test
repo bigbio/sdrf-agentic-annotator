@@ -1,0 +1,113 @@
+nextflow_function {
+
+    name "The model and effort of each agent stage, as conf/base.config routes them"
+    script "subworkflows/local/utils_sdrf_agent/main.nf"
+    function "stageModel"
+    tag "unit"
+
+    test("without stage models every stage runs --model") {
+        when {
+            params {
+                model = 'test/base-model'
+            }
+            function {
+                """
+                input[0] = 'revise_2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'test/base-model'
+        }
+    }
+
+    test("round 1 falls back to the annotate model") {
+        when {
+            params {
+                model = 'test/base-model'
+                annotate_model = 'test/annotate-model'
+                review_model = 'test/review-model'
+            }
+            function {
+                """
+                input[0] = 'revise'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'test/annotate-model'
+        }
+    }
+
+    test("round 2 falls back to the escalate model") {
+        when {
+            params {
+                model = 'test/base-model'
+                annotate_model = 'test/annotate-model'
+                escalate_model = 'test/escalate-model'
+            }
+            function {
+                """
+                input[0] = 'revise_2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'test/escalate-model'
+        }
+    }
+
+    test("round 2 uses its own model when set") {
+        when {
+            params {
+                model = 'test/base-model'
+                escalate_model = 'test/escalate-model'
+                escalate_2_model = 'test/escalate-2-model'
+            }
+            function {
+                """
+                input[0] = 'revise_2'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'test/escalate-2-model'
+        }
+    }
+
+    test("the review stage uses the review model") {
+        when {
+            params {
+                model = 'test/base-model'
+                annotate_model = 'test/annotate-model'
+                review_model = 'test/review-model'
+            }
+            function {
+                """
+                input[0] = 'review'
+                """
+            }
+        }
+        then {
+            assert function.success
+            assert function.result == 'test/review-model'
+        }
+    }
+
+    test("an unknown stage is an error") {
+        when {
+            function {
+                """
+                input[0] = 'stamp'
+                """
+            }
+        }
+        then {
+            assert function.failed
+        }
+    }
+}

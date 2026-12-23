@@ -1,0 +1,1 @@
+Skipped: the sdrf-tools of this image has no provenance command (bigbio/sdrf-skills#244), so no provenance record was written or checked.

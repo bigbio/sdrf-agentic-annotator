@@ -102,3 +102,9 @@ def test_a_class_already_found_is_not_repeated(tmp_path):
     record = {**RECORD, "quantificationMethods": [{"name": "TMT", "accession": "PRIDE:0000314"}]}
     label = sdrf_prefill.prefill(evidence(tmp_path, record, FILES), params={"tmt"})["label"]
     assert [x["value"] for x in label].count("TMT") == 1
+
+
+def test_a_placeholder_organism_part_in_the_record_is_not_a_fact(tmp_path):
+    rec = dict(RECORD, organismParts=[{"accession": "BTO:0000214", "name": "cell culture"}, {"accession": "BTO:0000759", "name": "Liver"}])
+    out = sdrf_prefill.prefill(evidence(tmp_path, rec, FILES))
+    assert [f["value"] for f in out["organism_part"]] == ["Liver"]
