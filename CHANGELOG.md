@@ -77,6 +77,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Changed`
 
+- The runner image and the skills in `modules/local/*/skills/` move to sdrf-skills `1b88e10` (from `c67f277`).
 - `conf/base.config` pins the runner image built from main at `4f63031` with the sdrf-skills `sha-c67f277` bundle (`sha256:47c4d70c`).
 - The runner image (`docker/Dockerfile`) builds on the sdrf-skills `sha-91cffce` bundle, which has `sdrf-tools provenance` (bigbio/sdrf-skills#244), the pattern cards (bigbio/sdrf-skills#237), the per-run acquisition and search evidence checks (bigbio/sdrf-skills#234), `manifest-scope` (bigbio/sdrf-skills#240) and the current SDRF-Proteomics spec and templates (`base`, `sample-metadata` and `ms-proteomics` 2.0.0, plus the new `ms-imaging` template). `conf/base.config` pins the image main built from it.
 - `SDRF_STAMP` names the samples of a passing SDRF `<PXD>-Sample-<n>`. Each distinct `source name` gets the next number in the order it first appears, so the rows of one sample keep one name. The original names are published in `<PXD>/final/<PXD>.sample_names.tsv`.

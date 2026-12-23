@@ -352,8 +352,10 @@ image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). Both are at sdrf-skills `c67f277`, the commit of the Dockerfile's bundle, and the image
-pinned in `conf/base.config` is built on it (#72). So the agents' `gather-context.md` in `/opt/sdrf-skills` has §1.6 (the
+default and the study-design paragraph). Both are at sdrf-skills `1b88e10`, the commit of the Dockerfile's bundle. The image
+pinned in `conf/base.config` is built on `c67f277` (#72) until the image built from `1b88e10` is pinned. Until then the
+review agent gives each finding an `error_class` (bigbio/sdrf-skills#269), which the pinned tools accept in the report but
+leave out of the provenance record; `conflict-backfill` (bigbio/sdrf-skills#268) is not called by the pipeline. So the agents' `gather-context.md` in `/opt/sdrf-skills` has §1.6 (the
 `conflict` rule ids and shape) and the Preparation row of the source order, and its `schema-check` validates a `conflict`
 field and prints the conflict summary the review contract reads. The pipeline does not call `provenance check
 --require-reasons` or `conflict-backfill`; its records pass `--require-reasons` because the revise entries carry a reason.
