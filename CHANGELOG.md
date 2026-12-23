@@ -125,6 +125,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Fixed`
 
+- The revise prompt has again the `sdrf-tools rules` step, the organism-part rule, and the rules to read only the header of a large result table and to save downloads under `revised/downloads/`. A merge of main into the branch of #64 had dropped them.
 - One dataset no longer stops the run in the plain steps: a failed task skips its dataset and the others carry on, unless `--fail_fast` is set. This is the new default `errorStrategy` of the process scope (`SDRF_DECLARE`, `SDRF_LINE_ENDINGS`, `SDRF_PROVENANCE`, `SDRF_FREEZE_BASELINE`, `REFINE_VERDICT` had none, so any error, such as an SDRF that is not UTF-8, stopped the run), and the end of the error strategies of `SDRF_COVERAGE`, `SDRF_PATTERNS`, `SDRF_PREFILL` and `SDRF_FETCH_BASELINE` after their retries. `SDRF_DATASETS_TREE`, one task per run, still stops it.
 - `summary.tsv` and `refine_summary.tsv` list every PXD of the samplesheet. A PXD that never reached its first review (a step failed and was skipped, `--skip_undeliverable` dropped it, or review-existing mode skipped it) has the verdicts `NO_SDRF` (chosen `none` in refine mode), the completion check warns about it, and `--exit_on_review_fail` counts it as not passed. Such a PXD used to be missing from the summary without a warning.
 - A revision that passes its review replaces a failed review even when its coverage could not be measured (a failed PRIDE lookup). The regression guard kept the failed review in that case, so the PXD got no `final/`.
