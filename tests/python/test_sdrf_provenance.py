@@ -313,6 +313,8 @@ def test_a_revise_addresses_the_findings_of_every_review_since_the_content_chang
     assert option(revise, "--step") == "revise"
     assert revise[revise.index("--addresses") + 1:revise.index("--addresses") + 3] == ["1:0", "2:0"]
     assert "--addresses" not in review
+    assert option(revise, "--reason-default") == ("note:revise acting on the open review findings 1:0, 2:0; what changed "
+                                                  "for which finding is in PXD1.revision.md")
 
 
 def test_a_refined_sdrf_equal_to_the_baseline_gets_no_annotate_entry(tmp_path, tools, capsys):
@@ -492,8 +494,14 @@ def test_annotate_revise_and_stamp_pass_the_provenance_check(tmp_path, monkeypat
     check = subprocess.run(["sdrf-tools", "provenance", "check", "PXD1.sdrf.tsv", "--require-review", "--evidence", "PXD1.evidence.json", "--json"],
                            capture_output=True, text=True)
     assert check.returncode == 0, check.stdout + check.stderr
+    help_text = subprocess.run(["sdrf-tools", "provenance", "check", "--help"], capture_output=True, text=True).stdout
+    if "--require-reasons" in help_text:  # sdrf-skills#265 and later: the revise entry's reason satisfies it
+        strict = subprocess.run(["sdrf-tools", "provenance", "check", "PXD1.sdrf.tsv", "--require-review", "--require-reasons",
+                                 "--evidence", "PXD1.evidence.json", "--json"], capture_output=True, text=True)
+        assert strict.returncode == 0, strict.stdout + strict.stderr
     record = json.loads((stamp / "PXD1.provenance.json").read_text())
     assert [e["step"] for e in record["entries"]] == ["annotate", "review", "revise", "review", "stamp"]
+    assert record["entries"][2]["changes"]["reason"]["note"].startswith("revise acting on the open review findings 1:0")
     assert record["entries"][2]["addresses"] == [{"entry": 1, "finding": 0}]
     assert record["entries"][4]["changes"]["columns"] == ["source name", "comment[sdrf annotation tool]"]
 
