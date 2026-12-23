@@ -52,3 +52,25 @@ def test_no_limit_outside_an_agent_command():
 def test_nested_bash_is_not_wrapped_twice():
     r = run(f"{BASH} -c 'echo inner'", AGENT_WALL_SECONDS=5)
     assert r.returncode == 0 and r.stdout == "inner\n"
+
+
+def fake_proc(tmp_path, exe, comm):
+    """A /proc with this test process (the parent of the bash under test) as the given executable."""
+    d = tmp_path / "proc" / str(os.getpid())
+    d.mkdir(parents=True)
+    (d / "exe").symlink_to(exe)
+    (d / "comm").write_text(comm + "\n")
+    return str(tmp_path / "proc")
+
+
+def test_limits_apply_when_the_parent_is_node_with_a_renamed_main_thread(tmp_path):
+    # node names its main thread MainThread, so /proc/<pid>/comm is not "node"; the executable still is
+    proc = fake_proc(tmp_path, "/usr/local/bin/node", "MainThread")
+    r = run("sleep 20", force=False, SDRF_SHELL_PROC=proc, AGENT_WALL_SECONDS=1)
+    assert r.returncode == 124 and "stopped after 1 s" in r.stderr
+
+
+def test_no_limit_when_the_parent_is_another_program(tmp_path):
+    proc = fake_proc(tmp_path, "/usr/bin/python3", "python3")
+    r = run("sleep 2; echo done", force=False, SDRF_SHELL_PROC=proc, AGENT_WALL_SECONDS=1)
+    assert r.returncode == 0 and r.stdout == "done\n"
