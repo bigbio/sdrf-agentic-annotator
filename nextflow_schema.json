@@ -210,7 +210,7 @@
                 "fail_fast": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Stop the whole run when an agent task still fails after its retries. By default that task is skipped and the other PXDs carry on.",
+                    "description": "Stop the whole run when a task (an agent task or a plain step) still fails after its retries. By default that task is skipped, the other PXDs carry on, and summary.tsv lists the PXD.",
                     "fa_icon": "fas fa-bolt"
                 },
                 "models_json": {

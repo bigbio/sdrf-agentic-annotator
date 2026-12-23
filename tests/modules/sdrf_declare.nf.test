@@ -1,0 +1,49 @@
+nextflow_process {
+
+    name "Test process SDRF_DECLARE"
+    script "modules/local/sdrf_declare/main.nf"
+    process "SDRF_DECLARE"
+    tag "unit"
+
+    // One dataset's failure skips that dataset (the default errorStrategy of conf/base.config), so the run goes on
+    // with the others; summary.tsv then shows the PXD as NO_SDRF.
+    test("an SDRF that is not UTF-8 skips the dataset instead of stopping the run") {
+
+        when {
+            process {
+                """
+                def f = file("${outputDir}/PXD000001.sdrf.tsv")
+                f.setText('source name\\tcharacteristics[organism]\\nS1\\tcaf\\u00e9\\n', 'ISO-8859-1')
+                input[0] = record(pxd: 'PXD000001', sdrf: f, manifest: null, validation: null)
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert process.out[0].size() == 0 },
+            )
+        }
+    }
+
+    test("with --fail_fast the same SDRF stops the run") {
+
+        when {
+            params {
+                fail_fast = true
+            }
+            process {
+                """
+                def f = file("${outputDir}/PXD000001.sdrf.tsv")
+                f.setText('source name\\tcharacteristics[organism]\\nS1\\tcaf\\u00e9\\n', 'ISO-8859-1')
+                input[0] = record(pxd: 'PXD000001', sdrf: f, manifest: null, validation: null)
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+        }
+    }
+}

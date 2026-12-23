@@ -39,7 +39,8 @@ workflow PIPELINE_COMPLETION {
     summary.subscribe { tsv ->
         def rows = readSummary(tsv)
         def noReview = rows.findAll { r -> r.final_verdict == 'NO_REVIEW' }.collect { r -> r.pxd }
-        def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW', 'SKIPPED']) }.collect { r -> r.pxd }
+        def notPass = rows.findAll { r -> !(r.final_verdict in ['PASS', 'LOW_CONF', 'NO_REVIEW', 'SKIPPED', 'NO_SDRF']) }.collect { r -> r.pxd }
+        def noSdrf = rows.findAll { r -> r.final_verdict == 'NO_SDRF' }.collect { r -> r.pxd }
         def skipped = rows.findAll { r -> r.final_verdict == 'SKIPPED' }.collect { r -> r.pxd }
         def lowConf = rows.findAll { r -> r.final_verdict == 'LOW_CONF' }.collect { r -> r.pxd }
         def notStamped = rows.findAll { r -> r.final_output == 'failed' }.collect { r -> r.pxd }
@@ -52,6 +53,11 @@ workflow PIPELINE_COMPLETION {
         if (noReview) {
             log.warn(
                 "The re-review of the revised SDRF did not finish for ${noReview.size()} PXD(s): ${noReview.join(', ')}. " + "A task failed and was skipped, so the revised files have no verdict. This is an infrastructure failure, not a content outcome."
+            )
+        }
+        if (noSdrf) {
+            log.warn(
+                "No SDRF reached a review for ${noSdrf.size()} PXD(s): ${noSdrf.join(', ')}. " + "Their annotation or an earlier step failed and was skipped, or the PXD was skipped on purpose (--skip_undeliverable, a review-existing input without its files); see the log. This is not a content outcome."
             )
         }
         if (skipped) {
@@ -76,10 +82,10 @@ workflow PIPELINE_COMPLETION {
                 "No provenance record was written or checked for ${unchecked.size()} PXD(s): ${unchecked.join(', ')}. " + "The runner image's sdrf-tools has no provenance command, so their final/ folder has no ${unchecked.size() == 1 ? 'record' : 'records'}, and a dataset pull request of them needs one."
             )
         }
-        if (isTrue(params.exit_on_review_fail) && (notPass || noReview || skipped || notStamped)) {
-            def failed = notPass + noReview + skipped + notStamped
+        if (isTrue(params.exit_on_review_fail) && (notPass || noReview || noSdrf || skipped || notStamped)) {
+            def failed = notPass + noReview + noSdrf + skipped + notStamped
             error(
-                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict or no final output: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD whose re-review did not finish, that refine mode skipped, or whose stamp step failed, counts as not passed."
+                "exit_on_review_fail requested and ${failed.size()} PXD(s) have a non-PASS final verdict or no final output: ${failed.join(', ')}. " + "This is an intentional exit-on-content-fail; a PXD without an SDRF to review, whose re-review did not finish, that refine mode skipped, or whose stamp step failed, counts as not passed."
             )
         }
     }
@@ -154,13 +160,13 @@ def verdictOf(rec) {
 
 // The files of an existing annotation for --review_existing: a folder laid out like an annotate
 // task's output (<pxd>.sdrf.tsv, <pxd>.evidence.json, <pxd>.validation.txt, <pxd>.report.md,
-// samples.tsv, technical.tsv, runs.tsv, evidence/). The SDRF is required; any other file that is missing is
-// null (the review needs the manifest, so the workflow skips a folder without one).
+// samples.tsv, technical.tsv, runs.tsv, evidence/). A file that is missing is null; the workflow skips a folder
+// without the SDRF or the manifest (the review needs both), with a warning, and summary.tsv lists it as NO_SDRF.
 def existingSdrf(pxd, dir) {
     def d = file(dir as String)
     def sdrf = d.resolve("${pxd}.sdrf.tsv")
     if (!sdrf.exists()) {
-        error("--review_existing: ${sdrf} does not exist")
+        return [pxd: pxd, sdrf: null, manifest: null, missing: sdrf.toString()]
     }
     return [
         pxd: pxd,
@@ -436,10 +442,13 @@ def chooseNonRegressing(prev, cand, candStage = 'revised', fallbackStage = 'fall
     }
     if (pScore.verdict != 'PASS') {
         def cFailScore = scoreOf(cand)
-        if (covMin > 0 && pScore.coverage != null && pScore.coverage >= covMin && (cFailScore.coverage == null || cFailScore.coverage + 1e-6 < covMin)) {
+        // Coverage that could not be measured (a failed PRIDE lookup) is no evidence of a regression for a revision
+        // that passed its review; for one that did not pass, it does not show the revision is better either.
+        def unmeasured = cFailScore.coverage == null
+        if (covMin > 0 && pScore.coverage != null && pScore.coverage >= covMin && (unmeasured ? cFailScore.verdict != 'PASS' : cFailScore.coverage + 1e-6 < covMin)) {
             return [chosen: prev, stage: fallbackStage]
         }
-        if (pScore.coverage != null && (cFailScore.coverage == null || (cFailScore.verdict != 'PASS' && cFailScore.coverage + 1e-6 < pScore.coverage))) {
+        if (pScore.coverage != null && (unmeasured ? cFailScore.verdict != 'PASS' : (cFailScore.verdict != 'PASS' && cFailScore.coverage + 1e-6 < pScore.coverage))) {
             return [chosen: prev, stage: fallbackStage]
         }
         return [chosen: cand, stage: candStage]

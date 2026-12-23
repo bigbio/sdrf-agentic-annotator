@@ -9,7 +9,9 @@ review keeps its baseline. A kept baseline's decision carries its published prov
 null when it has none): refine mode checked before any agent ran that the record ends with the baseline's digest,
 so it describes the kept bytes; a refined SDRF gets no record here (its record is in final/). A PXD that refine mode skipped before any agent ran (`ch_skipped`) gets no
 decision, but a summary row with chosen `skipped` and final_verdict `SKIPPED`, and a verdict file with
-the reason, so the summary and the completion check see it.
+the reason, so the summary and the completion check see it. A PXD of the samplesheet with neither (its baseline
+never reached a review: an earlier step failed and was skipped) gets a row with chosen `none` and final_verdict
+NO_SDRF.
 ----------------------------------------------------------------------------------------
  */
 
@@ -21,6 +23,7 @@ workflow REFINE_DECISION {
     ch_base_rev // records: pxd, sdrf, manifest, coverage, review, base_record (baseline, with its published record or null)
     ch_final_rev // records: pxd, sdrf, manifest, coverage, review (latest review of the refined SDRF)
     ch_skipped // records: pxd, reason (skipped before any agent ran)
+    ch_pxds // records: pxd of every PXD of the samplesheet
 
     main:
     ch_decision = ch_base_rev
@@ -81,6 +84,13 @@ workflow REFINE_DECISION {
             ].join('\t')
         }
         .mix(ch_skipped.map { s -> [s.pxd, 'n/a', 'n/a', 'skipped', 'n/a', 'n/a', 'n/a', 'n/a', 'SKIPPED'].join('\t') })
+        .mix(
+            ch_pxds
+                .map { r -> tuple(r.pxd, true) }
+                .join(ch_decision.map { d -> tuple(d.pxd, true) }.mix(ch_skipped.map { s -> tuple(s.pxd, true) }), remainder: true)
+                .filter { _pxd, _listed, seen -> !seen }
+                .map { pxd, _listed, _seen -> [pxd, 'n/a', 'n/a', 'none', 'n/a', 'n/a', 'n/a', 'n/a', 'NO_SDRF'].join('\t') }
+        )
         .collectFile(
             name: 'refine_summary.tsv',
             seed: 'pxd\tbaseline_verdict\trefined_verdict\tchosen\tbaseline_coverage\trefined_coverage\tbaseline_confidence\trefined_confidence\tfinal_verdict',

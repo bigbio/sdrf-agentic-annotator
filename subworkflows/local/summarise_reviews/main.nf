@@ -5,7 +5,9 @@ SUMMARISE_REVIEWS - one summary.tsv row per PXD with the initial and final verdi
 The final verdict comes from the latest review: revise round 2, else round 1, else the
 initial review. If a revise round wrote its files but its review did not finish (the task failed
 and was skipped), the final verdict is NO_REVIEW: the revised SDRF has no verdict, and the initial
-FAIL does not stand in for it. Each verdict is the one the provenance record holds (verdictOf): a PASS
+FAIL does not stand in for it. A PXD of the samplesheet that never reached its first review (its annotation
+failed or was skipped, --skip_undeliverable dropped it, or review-existing mode skipped it) gets a row with
+NO_SDRF as both verdicts, so no PXD is missing from summary.tsv. Each verdict is the one the provenance record holds (verdictOf): a PASS
 report that sdrf-tools refused is a FAIL, as the provenance check of the stamp step would judge it.
 ----------------------------------------------------------------------------------------
  */
@@ -18,6 +20,7 @@ workflow SUMMARISE_REVIEWS {
     ch_rev1_view // records: pxd, review, coverage (review after revise round 1; optional manifest and verdict)
     ch_rev2_view // records: pxd, review, coverage (review after revise round 2; optional manifest and verdict)
     ch_revised // records: pxd, dir of every revise round that wrote its files ('revised' or 'revised_2')
+    ch_pxds // records: pxd of every PXD of the samplesheet
 
     main:
     conf_thresh = (params.escalate_below_confidence as String).toDouble()
@@ -77,15 +80,28 @@ workflow SUMMARISE_REVIEWS {
             )
         }
 
+    ch_no_sdrf = ch_pxds
+        .map { r -> tuple(r.pxd, true) }
+        .join(ch_reviewed.map { r -> tuple(r.pxd, true) }, remainder: true)
+        .filter { _pxd, _listed, reviewed -> !reviewed }
+        .map { pxd, _listed, _reviewed -> [pxd, 'NO_SDRF', 'NO_SDRF', 'false', 'NA', 'NA'].join('\t') }
+
     ch_summary = ch_outcomes
         .map { r -> r.summary_line }
+        .mix(ch_no_sdrf)
         .collectFile(
             name: 'summary.tsv',
             seed: 'pxd\tinitial_verdict\tfinal_verdict\trevised\tconfidence\tcoverage',
             newLine: true,
             sort: true,
         )
-        .ifEmpty { error('No PXD finished its first review: every annotate or review task failed or was skipped. See .nextflow.log.') }
+        .combine(ch_reviewed.count())
+        .map { tsv, n ->
+            if (n == 0) {
+                error('No PXD finished its first review: every annotate or review task failed or was skipped. See .nextflow.log.')
+            }
+            tsv
+        }
 
     ch_escalation_summary = ch_outcomes
         .map { r -> r.escalation_line }
