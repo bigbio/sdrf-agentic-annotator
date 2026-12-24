@@ -368,7 +368,7 @@ singularity build sdrf-agentic-annotator.sif docker://ghcr.io/bigbio/sdrf-agenti
 
 and point the profile at it, or add the cached pull into the shared cache directory.
 
-The pinned image (sdrf-skills `sha-c67f277`) has the `sdrf-tools provenance`, `manifest-scope`, `completeness`,
+The pinned image (sdrf-skills `sha-1b88e10`) has the `sdrf-tools provenance`, `manifest-scope`, `completeness`,
 `rules`, `qc` and `conflict-backfill` commands, `provenance check --require-reasons` and the pattern cards. Its provenance records have `schema_version` 2, which an
 image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-record)). An image built on an older bundle without `sdrf-tools provenance`
 (such as `sha-2425028`) still runs: the pipeline skips its provenance steps with a warning (see
@@ -376,10 +376,11 @@ image built on `sha-91cffce` cannot check (see [output.md](output.md#provenance-
 
 The skills in `modules/local/*/skills/` should have the same commit as the `SDRF_SKILLS_IMAGE` tag
 in the Dockerfile, plus the pipeline's own additions to `sdrf-annotate/SKILL.md` (the `label`
-default and the study-design paragraph). Both are at sdrf-skills `1b88e10`, the commit of the Dockerfile's bundle. The image
-pinned in `conf/base.config` is built on `c67f277` (#72) until the image built from `1b88e10` is pinned. Until then the
-review agent gives each finding an `error_class` (bigbio/sdrf-skills#269), which the pinned tools accept in the report but
-leave out of the provenance record; `conflict-backfill` (bigbio/sdrf-skills#268) is not called by the pipeline. So the agents' `gather-context.md` in `/opt/sdrf-skills` has §1.6 (the
+default and the study-design paragraph). Both are at sdrf-skills `15de674`, the commit of the Dockerfile's bundle. The image
+pinned in `conf/base.config` is built on `1b88e10` (#78) until the image built from `15de674` is pinned. Until then
+`sdrf-tools cellline lookup` answers from the cell-line table before bigbio/sdrf-skills#270, which corrected 81 rows that
+contradicted their Cellosaurus entry (THP-1 and MV4-11 as megakaryoblastic leukemia, among others), and without the
+matching fix of bigbio/sdrf-skills#271. So the agents' `gather-context.md` in `/opt/sdrf-skills` has §1.6 (the
 `conflict` rule ids and shape) and the Preparation row of the source order, and its `schema-check` validates a `conflict`
 field and prints the conflict summary the review contract reads. The pipeline does not call `provenance check
 --require-reasons` or `conflict-backfill`; its records pass `--require-reasons` because the revise entries carry a reason.
