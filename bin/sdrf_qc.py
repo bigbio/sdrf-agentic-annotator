@@ -55,6 +55,11 @@ def _record(rows):
     details = _json(details)
     if isinstance(details, dict) and (details.get("model") or details.get("name")):
         rec["instrument_model"] = details.get("model") or details.get("name")
+    else:
+        # prideQC 0.4: the file's instrument CV term(s); only a single term names the model
+        terms = _json(get("instrument")[0])
+        if isinstance(terms, list) and len(terms) == 1 and isinstance(terms[0], dict) and terms[0].get("name"):
+            rec["instrument_model"] = terms[0]["name"]
     diss = _json(get("dissociation_ms2")[0])
     if isinstance(diss, list) and diss:
         rec["dissociation"] = [(d.get("accession"), d.get("name"), d.get("count")) for d in diss if isinstance(d, dict)]

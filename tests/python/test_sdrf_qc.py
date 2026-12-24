@@ -124,3 +124,29 @@ def test_etcid_matches_a_run_with_etd_scans(tmp_path):
     csv.writer(open(p, "w", newline=""), delimiter="\t", lineterminator="\n").writerows(rows)
     found = sdrf_qc.compare(p, sdrf_qc.read_qc(qc))
     assert not [m for m in found["mismatches"] if m["column"] == "comment[dissociation method]"]
+
+
+def _annotations(tmp_path, rows):
+    d = tmp_path / "qc" / "1"
+    d.mkdir(parents=True)
+    head = "data_file\tfield\tvalue\tevidence\tmethod\tsupport\ttotal\tdetail"
+    (d / "annotations.tsv").write_text("\n".join([head] + ["\t".join(r + ["", "", "", ""]) for r in rows]) + "\n")
+    return tmp_path / "qc"
+
+
+def test_reads_the_instrument_cv_term_of_prideqc_0_4(tmp_path):
+    # prideQC 0.4 records the model as the file's instrument CV term and leaves instrument_details unavailable
+    qc = _annotations(tmp_path, [
+        ["run01.raw", "instrument", '"[{""accession"": ""MS:1001742"", ""name"": ""LTQ Orbitrap Velos""}]"', "observed"],
+        ["run01.raw", "instrument_details", "null", "unavailable"],
+    ])
+    assert sdrf_qc.read_qc(qc)["run01.raw"]["instrument_model"] == "LTQ Orbitrap Velos"
+
+
+def test_several_instrument_terms_give_no_model(tmp_path):
+    qc = _annotations(tmp_path, [
+        ["run01.raw", "instrument", '"[{""accession"": ""MS:1001742"", ""name"": ""LTQ Orbitrap Velos""}, '
+                                    '{""accession"": ""MS:1002523"", ""name"": ""Q Exactive HF""}]"', "observed"],
+        ["run01.raw", "collision_energy_ms2", '"[""30 eV""]"', "observed"],
+    ])
+    assert "instrument_model" not in sdrf_qc.read_qc(qc)["run01.raw"]
