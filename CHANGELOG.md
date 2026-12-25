@@ -77,6 +77,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Changed`
 
+- `conf/base.config` pins the runner image built from main at `0ce63e8` with the sdrf-skills `sha-5311f54` bundle (`sha256:233698e2`).
 - The runner image and the skills in `modules/local/*/skills/` move to sdrf-skills `5311f54` (from `7fcbfcb`).
 - `conf/base.config` pins the runner image built from main at `fe45aa3` with the sdrf-skills `sha-7fcbfcb` bundle (`sha256:8cb893c2`).
 - The runner image and the skills in `modules/local/*/skills/` move to sdrf-skills `7fcbfcb` (from `1ced7dd`).
