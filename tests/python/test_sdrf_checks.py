@@ -180,3 +180,13 @@ def test_a_failed_probe_that_is_not_invalid_choice_is_incomplete_not_waived(tmp_
 
     text = sdrf_checks.report(write(tmp_path), record=None, run=runner)
     assert "Rules result: INCOMPLETE" in text and "by hand" not in text
+
+
+def test_report_adds_the_channel_map_source_section_when_given_a_manifest(tmp_path):
+    import json
+    s = tmp_path / "PXD1.sdrf.tsv"
+    s.write_text("source name\tcomment[label]\tcomment[data file]\ns1\tTMT126\ta.raw\ns2\tTMT127N\ta.raw\n")
+    m = tmp_path / "PXD1.evidence.json"
+    m.write_text(json.dumps({"limitations": ["The channel assignment is inferred from reporter-ion intensities."]}))
+    text = sdrf_checks.report(s, run=lambda cmd: (0, "ok"), manifest=m)
+    assert "## Channel map source" in text and "BLOCKER" in text
