@@ -12,7 +12,8 @@ report: deposited_runs, annotated_runs, matched_runs, fraction, missing and inve
 If the deposit cannot be read, the file has `fraction: null` and an `error`.
 <pxd>.checks.md holds the reviewer's deterministic checks (bin/sdrf_checks.py: SHA-256,
 validate-sdrf for the active templates, sdrf-tools structure/check/score/reconcile,
-convert-openms, and sdrf-tools rules when the image has it), so the review agent does not spend turns of its model on them.
+convert-openms, sdrf-tools rules when the image has it, and whether the evidence manifest admits an inferred
+channel-to-sample map), so the review agent does not spend turns of its model on them.
 With --pattern_cards, a finding that an sdrf-skills pattern card explains names the card, and
 <pxd>.patterns.md holds the cards that apply to this SDRF (bin/sdrf_patterns.py), for the revise agent.
 With --qc_index the checks end with the SDRF values the raw files contradict (bin/sdrf_qc.py); with --qc_public,
@@ -43,6 +44,7 @@ process SDRF_COVERAGE {
     record(
         pxd: String,
         sdrf: Path,
+        manifest: Path?,
         qc: Set<Path>,
         qc_public: Path?
     )
@@ -70,6 +72,8 @@ process SDRF_COVERAGE {
     // No early `exit 0`: the topic eval()s above are appended to the end of this script.
     // Advisory notes from the public PRIDE QC export (--qc_public); nothing is added without it
     def qc_design = qc_public ? "\n    printf '\\n' >> ${pxd}.checks.md; sdrf_qc_design.py compare ${qc_public} ${sdrf} >> ${pxd}.checks.md" : ''
+    // the channel map source section reads the producer's evidence manifest (bin/sdrf_channel_source.py)
+    def mf = manifest ? "--manifest ${manifest}" : ''
     def cards = params.pattern_cards.toString().trim().toLowerCase() == 'true' ? '--cards "\$SDRF_SKILLS_ROOT/skills/sdrf-annotate/references/patterns"' : ''
     """
     if sdrf-tools fetch ${pxd} --no-paper --out evidence > fetch.log 2>&1; then
@@ -79,13 +83,13 @@ process SDRF_COVERAGE {
         sdrf-tools audit-existing ${sdrf} --runs evidence/files.json --json > audit.json || [ \$? -eq 1 ]
         jq '.coverage // {fraction: null, error: ([.findings[] | select(.code | IN("empty", "no_data_file_column")) | .summary] | join("; "))}' \\
             audit.json > ${pxd}.coverage.json
-        sdrf_checks.py ${sdrf} ${pxd}.checks.md --record evidence/pride.json --files evidence/files.json ${cards} > checks.log 2>&1 || true
+        sdrf_checks.py ${sdrf} ${pxd}.checks.md --record evidence/pride.json --files evidence/files.json ${mf} ${cards} > checks.log 2>&1 || true
         PATTERN_INPUTS="--record evidence/pride.json --files evidence/files.json"
     else
         cat fetch.log >&2
         [ ${task.attempt} -gt 3 ] || exit 2
         jq -n --rawfile log fetch.log '{fraction: null, error: \$log}' > ${pxd}.coverage.json
-        sdrf_checks.py ${sdrf} ${pxd}.checks.md ${cards} > checks.log 2>&1 || true
+        sdrf_checks.py ${sdrf} ${pxd}.checks.md ${mf} ${cards} > checks.log 2>&1 || true
         PATTERN_INPUTS=""
     fi
     if [ -n '${cards}' ]; then

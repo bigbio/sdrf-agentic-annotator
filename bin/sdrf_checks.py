@@ -19,6 +19,7 @@ from pathlib import Path
 
 import sdrf_design
 import sdrf_channel
+import sdrf_channel_source
 import sdrf_identity
 import sdrf_label
 import sdrf_patterns
@@ -118,7 +119,7 @@ def run_command(cmd):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
-def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir=None):
+def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir=None, manifest=None):
     sdrf = Path(sdrf)
     out = [
         f"# Deterministic checks of {sdrf.name}",
@@ -155,6 +156,8 @@ def report(sdrf, record=None, run=run_command, limit=6000, files=None, cards_dir
     kw = {"cards": cards} if cards else {}  # findings name the pattern card that explains them
     out.append(sdrf_label.section(sdrf, record, sdrf_label.params_classes(files) if files else None, **kw))
     out.append(sdrf_channel.section(sdrf, **kw))
+    if manifest:
+        out.append(sdrf_channel_source.section(sdrf, manifest))
     out.append(sdrf_design.section(sdrf, **kw))
     return "\n".join(out)
 
@@ -171,8 +174,11 @@ def main(argv):
     cards_dir = argv[argv.index("--cards") + 1] if "--cards" in argv else None
     if cards_dir and not Path(cards_dir).is_dir():
         cards_dir = None
+    manifest = argv[argv.index("--manifest") + 1] if "--manifest" in argv else None
+    if manifest and not Path(manifest).is_file():
+        manifest = None
     try:
-        text = report(sdrf, record, files=files, cards_dir=cards_dir)
+        text = report(sdrf, record, files=files, cards_dir=cards_dir, manifest=manifest)
     except Exception as e:  # noqa: BLE001
         text = f"# Deterministic checks\n\nThe checks could not run ({type(e).__name__}: {e}). Run them yourself.\n"
     Path(out).write_text(text)
