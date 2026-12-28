@@ -19,7 +19,7 @@ from pathlib import Path
 LIMIT = 6
 LABEL_FREE = re.compile(r"label[ _-]?free", re.I)
 # a sentence about the channel map: a channel, reporter, TMT, iTRAQ or plex word ("label" is too general)
-CHANNEL = re.compile(r"\b(channels?|reporter|tmt\w*|itraq\w*|\w*plex|isobaric)\b", re.I)
+CHANNEL = re.compile(r"\b(?!complex)(channels?|reporter|tmt\w*|itraq\w*|\w*plex\w*|isobaric)\b", re.I)
 # an admission that the map is not stated by a source
 INFER = re.compile(
     r"(?<!\bnot )(?<!\bnever )(?<!\bwithout )(?<!instead of a )(?<!instead of )\b("
@@ -30,7 +30,7 @@ INFER = re.compile(
     r")",
     re.I,
 )
-SENTENCE = re.compile(r"(?<=[.!?])\s+")
+SENTENCE = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?])\s+")
 
 
 def multiplexed(sdrf):
@@ -49,18 +49,22 @@ def texts(manifest):
     """(where, text) pairs from the manifest's claims, limitations and uncertainties."""
     m = json.loads(Path(manifest).read_text())
     out = []
-    for c in m.get("claims") or []:
+
+    def items(v):  # a list, or one string or object written in its place
+        return v if isinstance(v, list) else [v] if v else []
+
+    for c in items(m.get("claims")):
         if isinstance(c, dict):
             where = f"claim {c.get('id', '?')}"
             out += [(where, str(c.get(k))) for k in ("evidence", "value") if c.get(k)]
-    for i, x in enumerate(m.get("limitations") or []):
+    for i, x in enumerate(items(m.get("limitations"))):
         out.append((f"limitation {i + 1}", x if isinstance(x, str) else json.dumps(x)))
-    for i, u in enumerate(m.get("uncertainties") or []):
+    for i, u in enumerate(items(m.get("uncertainties"))):
         if isinstance(u, dict):
             col = str(u.get("column") or "")
             reason = str(u.get("reason") or "")
             # an open question on the label column is itself an unconfirmed channel map
-            text = reason if CHANNEL.search(reason) or "label" not in col.lower() else f"{col}: unknown; {reason}"
+            text = reason if CHANNEL.search(reason) or "label" not in col.lower() else f"channel map unknown; {reason}"
             out.append((f"uncertainty {i + 1} ({col})", text))
         else:
             out.append((f"uncertainty {i + 1}", str(u)))

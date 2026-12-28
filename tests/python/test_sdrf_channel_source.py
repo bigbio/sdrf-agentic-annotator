@@ -100,3 +100,22 @@ def test_locators_quote_sources_and_are_not_read(tmp_path):
 def test_channel_stated_by_no_source_is_flagged(tmp_path):
     s, m = files(tmp_path, TMT, claim("Which channel held which morph is stated by no source."))
     assert cs.findings(s, m)
+
+
+def test_open_question_on_the_label_column_without_channel_words_is_flagged(tmp_path):
+    s, m = files(tmp_path, TMT, {"uncertainties": [{"column": "comment[label]", "reason": "Which sample goes where is open."}]})
+    assert cs.findings(s, m)
+
+
+def test_string_limitations_and_dict_claims_are_read(tmp_path):
+    s, m = files(tmp_path, TMT, {"limitations": "The TMT map is inferred from reporter-ion intensities."})
+    assert cs.findings(s, m)
+    s, m = files(tmp_path, TMT, {"claims": {"id": "c", "evidence": "The channel assignment is inferred."}})
+    assert cs.findings(s, m)
+
+
+def test_complex_is_not_a_plex_word_and_eg_does_not_cut_a_sentence(tmp_path):
+    s, m = files(tmp_path, TMT, claim("The complex composition is unknown."))
+    assert cs.findings(s, m) == []
+    s, m = files(tmp_path, TMT, claim("TMT channels inferred (e.g. from ratios) for the second set."))
+    assert cs.findings(s, m)[0][1].endswith("second set.")
