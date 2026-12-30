@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### `Added`
 
+- The samplesheet accepts a MassIVE accession (`MSV` and nine digits) for a dataset that has no PXD accession (`assets/schema_input.json`).
 - Datasets hosted at MassIVE can be annotated by their PXD accession, with an sdrf-skills bundle whose `sdrf-tools fetch` reads MassIVE records (bigbio/sdrf-skills, `tools/massive_record.py`). `bin/archive_runs.py` no longer reads a large archive from a server that ignores byte ranges, as MassIVE does; the archive then stays in the file list with the reason.
 - Datasets hosted at jPOST can be annotated by their PXD accession. With an sdrf-skills bundle whose `sdrf-tools fetch` reads jPOST records (bigbio/sdrf-skills, `tools/jpost_record.py`), `evidence/` holds the jPOST record in the shape of the PRIDE one, the deposited file list and `jpost_profiles.tsv` (the submitter's sample and MS profile of every file and channel). `bin/raw_dissociation.py` takes the RAW files from the fetched list (`--files evidence/files.json`) instead of asking the PRIDE API a second time, which knows no jPOST dataset.
 - The revise entries of `SDRF_PROVENANCE` record a reason for their changed values (`--reason-default`: a note naming the review findings the revise acts on and `<PXD>.revision.md`, where the agent says which change answers which finding). Without it, a record the pipeline wrote fails `provenance check --require-reasons` (bigbio/sdrf-skills#265) on its revise entries, which an append-only record cannot repair later.

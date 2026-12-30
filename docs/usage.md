@@ -10,7 +10,7 @@ PXD074155
 PXD058436
 ```
 
-Each accession must be unique. The pipeline validates the file against [assets/schema_input.json](../assets/schema_input.json) before it starts.
+Each accession must be unique. A dataset hosted at jPOST or MassIVE is given by its PXD accession too; a MassIVE dataset without one is given by its MassIVE accession (`MSV000094829`). The pipeline validates the file against [assets/schema_input.json](../assets/schema_input.json) before it starts.
 
 ## Refine mode
 
