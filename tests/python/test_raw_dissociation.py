@@ -118,3 +118,11 @@ def test_an_unreadable_list_falls_back_to_the_pride_api(tmp_path, monkeypatch):
     monkeypatch.setattr(rd.sys, "argv", ["raw_dissociation.py", "PXD000002", str(tmp_path / "o.json"), "--files", str(tmp_path / "none.json")])
     rd.main()
     assert json.loads((tmp_path / "o.json").read_text())["reason"] == "the deposit lists no .raw file"
+
+
+def test_a_list_without_a_usable_url_is_no_list(tmp_path):
+    path = tmp_path / "files.json"
+    path.write_text(json.dumps({"urls": {"a.raw": None, "b.raw": ""}}))
+    assert rd.listed_raw_files(path) == []
+    path.write_text(json.dumps({"urls": {"a.raw": "https://x/a.raw", "b.raw": "https://x/b.raw"}, "sizes": {"a.raw": "20", "b.raw": 10}}))
+    assert [f[0] for f in rd.listed_raw_files(path)] == ["b.raw", "a.raw"]

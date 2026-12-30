@@ -144,8 +144,8 @@ def listed_raw_files(path):
         with open(path) as f:
             listing = json.load(f)
         sizes = listing.get("sizes") or {}
-        found = [(n, sizes.get(n) or 0, u) for n, u in (listing.get("urls") or {}).items() if n.lower().endswith(".raw")]
-    except (OSError, ValueError, AttributeError):
+        found = [(n, int(sizes.get(n) or 0), u) for n, u in (listing.get("urls") or {}).items() if u and n.lower().endswith(".raw")]
+    except (OSError, ValueError, TypeError, AttributeError):
         return []
     return sorted(found, key=lambda x: (x[1], x[0]))
 
