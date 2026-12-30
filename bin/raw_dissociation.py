@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Read the fragmentation method from the instrument method embedded in the deposited Thermo RAW files.
 
-usage: raw_dissociation.py PXD OUT.json [--max-files 2] [--bytes 8388608]
+usage: raw_dissociation.py PXD OUT.json [--files evidence/files.json] [--max-files 2] [--bytes 8388608]
 
-A Thermo RAW file starts with its instrument method as UTF-16 text. The script asks the PRIDE API for the
-RAW files of the project, reads only the first `--bytes` of one or two of them with an HTTP range request,
+A Thermo RAW file starts with its instrument method as UTF-16 text. The script takes the
+RAW files from the file list that `sdrf-tools fetch` wrote (--files; it also covers datasets hosted at jPOST), or asks the
+PRIDE API when it gets no list, reads only the first `--bytes` of one or two of them with an HTTP range request,
 and looks for the activation type in three layouts:
 
   A  `Activation Type: HCD` / `ActivationType = CID` lines (LTQ Velos, Orbitrap Elite, Fusion, Lumos, ...)
@@ -137,6 +138,18 @@ def raw_files(pxd):
     return sorted(out, key=lambda x: x[1])
 
 
+def listed_raw_files(path):
+    """RAW files of an evidence/files.json as (name, size, https url), smallest first; [] when it has no usable list."""
+    try:
+        with open(path) as f:
+            listing = json.load(f)
+        sizes = listing.get("sizes") or {}
+        found = [(n, int(sizes.get(n) or 0), u) for n, u in (listing.get("urls") or {}).items() if u and n.lower().endswith(".raw")]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    return sorted(found, key=lambda x: (x[1], x[0]))
+
+
 def read_head(url, nbytes):
     request = urllib.request.Request(url, headers={"Range": f"bytes=0-{nbytes - 1}"})
     with open_url(request, 90) as r:
@@ -147,12 +160,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pxd")
     ap.add_argument("out")
+    ap.add_argument("--files", default=None, help="evidence/files.json of sdrf-tools fetch")
     ap.add_argument("--max-files", type=int, default=2)
     ap.add_argument("--bytes", type=int, default=8388608)
     args = ap.parse_args()
     result = {"accession": args.pxd, "generated_by": "bin/raw_dissociation.py", "files": [], "value": None}
     try:
-        candidates = raw_files(args.pxd)
+        candidates = (listed_raw_files(args.files) if args.files else []) or raw_files(args.pxd)
         if not candidates:
             result["reason"] = "the deposit lists no .raw file"
         picked = candidates[: args.max_files] if len(candidates) <= args.max_files else [candidates[0], candidates[len(candidates) // 2]][: args.max_files]
