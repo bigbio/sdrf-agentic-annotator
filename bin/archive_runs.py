@@ -23,6 +23,7 @@ from pathlib import PurePosixPath
 RUN_FILE = (".raw", ".wiff", ".wiff2", ".mzml", ".mzxml")
 RUN_FOLDER = (".d", ".raw")
 MAX_DIRECTORY = 200 * 1024 * 1024
+WHOLE_FILE = 50 * 1024 * 1024  # a file up to this size is read whole when the server ignores the byte range
 
 
 def zip_names(read, size):
@@ -76,11 +77,14 @@ def http_opener(url, tries=3):
     """(read, size) for a URL that serves byte ranges, in as few requests as possible (ftp.pride.ebi.ac.uk takes
     ~20 s per request): one suffix request gives the size and the last 64 kB, where the end records are; reads
     inside it are served from memory. Sequential, with a pause and retries on errors such as the 403 that
-    ftp.pride.ebi.ac.uk gives under parallel reads."""
+    ftp.pride.ebi.ac.uk gives under parallel reads. MassIVE's server ignores the range and sends the whole file,
+    which can be many GB: then nothing of the body is read and ValueError is raised."""
     def call(req):
         for attempt in range(tries):
             try:
                 with urllib.request.urlopen(req, timeout=120) as r:
+                    if r.status != 206 and int(r.headers.get("Content-Length") or WHOLE_FILE + 1) > WHOLE_FILE:
+                        raise ValueError("the server ignores byte ranges, so the zip is not listed")
                     return r.headers, r.read()
             except OSError:
                 if attempt == tries - 1:
