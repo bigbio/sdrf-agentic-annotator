@@ -5,6 +5,7 @@ import json
 import zipfile
 
 import archive_runs
+import pytest
 
 
 def _zip(path, names, zip64=False):
@@ -165,3 +166,27 @@ def test_expand_starts_no_retry_round_past_the_time_budget(tmp_path):
     d = json.loads(files.read_text())
     assert waits == [] and d["files"] == ["a.zip"]
     assert "Connection refused" in d["archives"]["a.zip"]["error"]
+
+
+def test_opener_reads_no_large_body_when_the_server_ignores_ranges(monkeypatch):
+    class Reply:
+        def __init__(self, status, length):
+            self.status, self.headers, self.reads = status, {"Content-Length": str(length)}, 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            self.reads += 1
+            return b"x" * 10
+
+    large, small = Reply(200, archive_runs.WHOLE_FILE + 1), Reply(200, 10)
+    monkeypatch.setattr(archive_runs.urllib.request, "urlopen", lambda req, timeout: large)
+    with pytest.raises(ValueError, match="ignores byte ranges"):
+        archive_runs.http_opener("https://example.org/a.zip")
+    assert large.reads == 0
+    monkeypatch.setattr(archive_runs.urllib.request, "urlopen", lambda req, timeout: small)
+    assert archive_runs.http_opener("https://example.org/a.zip")[1] == 10

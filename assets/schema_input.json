@@ -9,8 +9,8 @@
         "properties": {
             "pxd": {
                 "type": "string",
-                "pattern": "^PXD\\d{6}$",
-                "errorMessage": "PXD accession must be 'PXD' followed by six digits, for example PXD074155"
+                "pattern": "^(PXD\\d{6}|MSV\\d{9})$",
+                "errorMessage": "The accession must be 'PXD' followed by six digits (PXD074155), or 'MSV' followed by nine digits for a MassIVE dataset that has no PXD accession (MSV000094829)"
             },
             "ref_sdrf": {
                 "type": "string",
