@@ -92,3 +92,29 @@ def test_other_errors_are_not_retried(monkeypatch):
         raise AssertionError("expected an error")
     except urllib.error.HTTPError as e:
         assert e.code == 404 and len(calls) == 1
+
+
+def test_the_raw_files_come_from_the_fetched_list(tmp_path, monkeypatch):
+    listing = {"files": ["b.raw", "a.raw"], "sizes": {"a.raw": 20, "b.raw": 10, "x.wiff": 1},
+               "urls": {n: f"https://storage.jpostdb.org/JPST000001/{n}" for n in ("a.raw", "b.raw", "x.wiff", "t.xlsx")}}
+    path = tmp_path / "files.json"
+    path.write_text(json.dumps(listing))
+    assert [f[0] for f in rd.listed_raw_files(path)] == ["b.raw", "a.raw"]
+
+    def no_api(pxd):
+        raise AssertionError("the PRIDE API was asked")
+
+    read = []
+    monkeypatch.setattr(rd, "raw_files", no_api)
+    monkeypatch.setattr(rd, "read_head", lambda url, n: read.append(url) or header("Activation Type: HCD"))
+    monkeypatch.setattr(rd.sys, "argv", ["raw_dissociation.py", "PXD000002", str(tmp_path / "o.json"), "--files", str(path)])
+    rd.main()
+    assert json.loads((tmp_path / "o.json").read_text())["value"]["types"] == ["HCD"]
+    assert read == ["https://storage.jpostdb.org/JPST000001/b.raw", "https://storage.jpostdb.org/JPST000001/a.raw"]
+
+
+def test_an_unreadable_list_falls_back_to_the_pride_api(tmp_path, monkeypatch):
+    monkeypatch.setattr(rd, "raw_files", lambda pxd: [])
+    monkeypatch.setattr(rd.sys, "argv", ["raw_dissociation.py", "PXD000002", str(tmp_path / "o.json"), "--files", str(tmp_path / "none.json")])
+    rd.main()
+    assert json.loads((tmp_path / "o.json").read_text())["reason"] == "the deposit lists no .raw file"

@@ -4,8 +4,8 @@ nextflow.enable.types = true
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 SDRF_PREFILL - what the PRIDE record already states, before the annotate agent starts
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-A plain (non-agent) process. `sdrf-tools fetch` writes the PRIDE record and the deposit's file
-list to evidence/. bin/sdrf_prefill.py turns them into <pxd>.prefill.json: organism,
+A plain (non-agent) process. `sdrf-tools fetch` writes the PRIDE record (or, for a dataset hosted at
+jPOST, its jPOST record in the same shape) and the deposit's file list to evidence/. bin/sdrf_prefill.py turns them into <pxd>.prefill.json: organism,
 instrument, organism part, disease, enzymes (the sdrf-tools digest dictionary), labels,
 acquisition hints, the fragmentation method read from the embedded method of the deposited Thermo RAW files
 (bin/raw_dissociation.py), the deposited run files and the search-parameter files. The agent starts from
@@ -79,7 +79,7 @@ process SDRF_PREFILL {
         archive_runs.py evidence/files.json > archive.log 2>&1 || true
         # can the coverage of an SDRF of this deposit be checked at all (--skip_undeliverable)
         sdrf_deliverable.py evidence/files.json > ${pxd}.deliverable.json
-        raw_dissociation.py ${pxd} ${pxd}.dissociation.json > raw.log 2>&1 || echo '{}' > ${pxd}.dissociation.json
+        raw_dissociation.py ${pxd} ${pxd}.dissociation.json --files evidence/files.json > raw.log 2>&1 || echo '{}' > ${pxd}.dissociation.json
         sdrf_prefill.py evidence ${pxd}.prefill.json ${pxd}.dissociation.json
         # What the annotate agent would otherwise fetch again: the record, the curated-SDRF lookup and the manifest schema
         cp -r evidence/. prefetched/
